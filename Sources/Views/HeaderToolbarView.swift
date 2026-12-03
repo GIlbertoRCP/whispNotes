@@ -53,17 +53,17 @@ struct HeaderToolbarView: View {
     @State private var newFolderName = ""
     @State private var showTrashAlert = false
     @State private var showPermanentDeleteAlert = false
+    @AppStorage("showFormatBar") private var showFormatBar = true
     /// Width the toolbar actually gets; drives how much it condenses.
     @State private var availableWidth: CGFloat = 1200
 
-    /// 0 = everything shown with labels … 4 = only essentials. Thresholds are the measured widths each tier needs.
+    /// 0 = full breadcrumb & labels … 3 = compact. Thresholds tuned for the streamlined toolbar.
     private var density: Int {
         switch availableWidth {
-        case 1040...: return 0
-        case 900..<1040: return 1
-        case 760..<900: return 2
-        case 600..<760: return 3
-        default: return 4
+        case 860...: return 0
+        case 700..<860: return 1
+        case 540..<700: return 2
+        default: return 3
         }
     }
 
@@ -148,43 +148,59 @@ struct HeaderToolbarView: View {
             HStack(spacing: 8) {
                 // Group 1: Navigation Controls
                 HStack(spacing: 4) {
-                    ToolbarIconButton(icon: "sidebar.left", helpText: "Toggle Sidebar", isActive: isSidebarOpen, activeColor: primaryAccent) {
+                    ToolbarIconButton(
+                        icon: "sidebar.left",
+                        helpText: isSidebarOpen ? "Hide Sidebar" : "Show Sidebar",
+                        isActive: false,
+                        activeColor: primaryAccent
+                    ) {
                         withAnimation(AppAnimation.panel) {
                             isSidebarOpen.toggle()
                         }
                     }
 
-                    // Back & forward (still on ⌘[ / ⌘] when hidden in tight windows)
-                    if density < 3 {
-                        HStack(spacing: 2) {
+                    if density < 2 {
+                        HStack(spacing: 1) {
                             historyButton(icon: "chevron.left", enabled: tabManager.canGoBack, help: "Back (⌘[)") { tabManager.goBack() }
                             historyButton(icon: "chevron.right", enabled: tabManager.canGoForward, help: "Forward (⌘])") { tabManager.goForward() }
                         }
-                        .padding(2)
-                        .background(Color.primary.opacity(0.04))
-                        .cornerRadius(AppRadius.sm)
                     }
                 }
 
-                if let noteBinding = selectedNote, density < 4 {
+                // Group 2: Clean Inline Breadcrumb (Folder / Editable Title)
+                if let noteBinding = selectedNote, density < 3 {
                     clusterDivider
 
-                    // Group 2: Document Identity & Metadata
-                    HStack(spacing: 6) {
+                    HStack(spacing: 4) {
+                        if density < 2 {
+                            folderMenu(noteBinding)
+
+                            Text("/")
+                                .font(.system(size: 11, weight: .regular))
+                                .foregroundColor(.secondary.opacity(0.45))
+                        }
+
                         TextField("Untitled Note", text: noteBinding.title)
                             .font(.system(size: 13, weight: .semibold))
                             .textFieldStyle(.plain)
                             .lineLimit(1)
-                            .frame(minWidth: 80, maxWidth: 220)
+                            .frame(minWidth: 80, maxWidth: 240)
                             .layoutPriority(1)
 
-                        if density < 3 {
-                            pinButton(noteBinding)
+                        if noteBinding.wrappedValue.isPinned {
+                            Image(systemName: "pin.fill")
+                                .font(.system(size: 9, weight: .semibold))
+                                .foregroundColor(primaryAccent.opacity(0.85))
+                                .help("Pinned note")
                         }
 
-                        saveStatus
-
-                        folderMenu(noteBinding)
+                        if dataManager.isSaving {
+                            ProgressView()
+                                .controlSize(.small)
+                                .scaleEffect(0.55)
+                                .frame(width: 12, height: 12)
+                                .help("Saving…")
+                        }
                     }
                 }
 
@@ -197,14 +213,12 @@ struct HeaderToolbarView: View {
 
                 Spacer(minLength: 8)
 
-                // Group 4: Document Primary Actions
+                // Group 4: Focused Document Actions
                 if let noteBinding = selectedNote {
                     HStack(spacing: 6) {
                         if recorderVM.isRecording && density < 2 {
                             WaveformVisualizerView(level: recorderVM.audioLevel, primaryColor: SemanticColor.record)
                         }
-
-                        documentButton(noteBinding)
 
                         if recorderVM.transcribingNoteIds.contains(noteBinding.wrappedValue.id) {
                             HStack(spacing: 5) {
@@ -226,35 +240,21 @@ struct HeaderToolbarView: View {
                         }
 
                         aiAssistantButton(noteBinding)
-                    }
-
-                    clusterDivider
-
-                    // Group 5: Tools & Window Utilities
-                    HStack(spacing: 4) {
-                        if density < 2 {
-                            ToolbarIconButton(icon: "calendar", helpText: "Calendar & Daily Notes (⌘⌥C)", shortcut: "⌘⌥C", isActive: false, activeColor: primaryAccent) {
-                                NotificationCenter.default.post(name: .openCalendarHub, object: nil)
-                            }
-                            ToolbarIconButton(icon: "circle.hexagonpath", helpText: "Knowledge Graph (⌘G)", shortcut: "⌘G", isActive: isGraphViewOpen, activeColor: secondaryAccent) {
-                                isGraphViewOpen = true
-                            }
-                            ToolbarIconButton(icon: "trash", helpText: "Move Note to Trash", isActive: false) {
-                                showTrashAlert = true
-                            }
-                        } else {
-                            overflowMenu(noteBinding)
-                        }
 
                         if !noteBinding.wrappedValue.isStandalone {
-                            ToolbarIconButton(icon: "sidebar.right", helpText: "Toggle Transcript", isActive: isRightPanelOpen, activeColor: primaryAccent) {
+                            ToolbarIconButton(
+                                icon: "sidebar.right",
+                                helpText: isRightPanelOpen ? "Hide Transcript" : "Show Transcript",
+                                isActive: isRightPanelOpen,
+                                activeColor: primaryAccent
+                            ) {
                                 withAnimation(AppAnimation.panel) {
                                     isRightPanelOpen.toggle()
                                 }
                             }
                         }
 
-                        settingsButton
+                        documentMoreMenu(noteBinding)
                     }
                     .alert("Move Note to Trash?", isPresented: $showTrashAlert) {
                         Button("Move to Trash", role: .destructive) { moveToTrash(noteBinding) }
@@ -262,12 +262,13 @@ struct HeaderToolbarView: View {
                     } message: {
                         Text("“\(noteBinding.wrappedValue.title)” moves to the Trash. You can restore it from there at any time.")
                     }
-                } else {
+                } else if !isSidebarOpen {
                     settingsButton
                 }
             }
-            .padding(.horizontal, 10)
-            .frame(height: 36)
+            .padding(.leading, isSidebarOpen ? 10 : AppSpacing.trafficLightInset)
+            .padding(.trailing, 12)
+            .frame(height: AppSpacing.topBarHeight)
             .frame(minWidth: 0, maxWidth: .infinity)
             .background(Color.panelBackground(isDark))
             .overlay(
@@ -309,48 +310,6 @@ struct HeaderToolbarView: View {
         .help(help)
     }
 
-    private func pinButton(_ noteBinding: Binding<NoteItem>) -> some View {
-        Button(action: {
-            withAnimation(AppAnimation.micro) {
-                noteBinding.wrappedValue.isPinned.toggle()
-                dataManager.saveNotes(notes)
-            }
-        }) {
-            Image(systemName: noteBinding.wrappedValue.isPinned ? "pin.fill" : "pin")
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundColor(noteBinding.wrappedValue.isPinned ? primaryAccent : .secondary)
-                .frame(width: 22, height: 22)
-                .background(noteBinding.wrappedValue.isPinned ? primaryAccent.opacity(0.12) : Color.clear)
-                .cornerRadius(AppRadius.xs)
-        }
-        .buttonStyle(.plain)
-        .help(noteBinding.wrappedValue.isPinned ? "Unpin Note (⇧⌘P)" : "Pin Note (⇧⌘P)")
-    }
-
-    private var saveStatus: some View {
-        HStack(spacing: 4) {
-            if dataManager.isSaving {
-                ProgressView()
-                    .controlSize(.small)
-                    .scaleEffect(0.55)
-                    .frame(width: 10, height: 10)
-            } else {
-                Circle()
-                    .fill(SemanticColor.success.opacity(0.9))
-                    .frame(width: 5, height: 5)
-            }
-            if density < 1 {
-                Text(dataManager.isSaving ? "Saving" : "Saved")
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundColor(.secondary)
-                    .fixedSize()
-            }
-        }
-        .padding(.horizontal, 5)
-        .padding(.vertical, 2)
-        .help(dataManager.isSaving ? "Saving…" : "All changes saved")
-    }
-
     private func folderMenu(_ noteBinding: Binding<NoteItem>) -> some View {
         Menu {
             Section("Move to Folder") {
@@ -375,24 +334,20 @@ struct HeaderToolbarView: View {
             }
         } label: {
             HStack(spacing: 4) {
-                Image(systemName: "folder")
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundColor(.secondary)
                 Text(noteBinding.wrappedValue.folder)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundColor(.primary)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(.secondary)
                     .lineLimit(1)
                     .truncationMode(.tail)
-                    .frame(maxWidth: density < 2 ? 140 : 90, alignment: .leading)
+                    .frame(maxWidth: density < 1 ? 120 : 80, alignment: .leading)
                     .fixedSize(horizontal: true, vertical: false)
                 Image(systemName: "chevron.down")
                     .font(.system(size: 8, weight: .semibold))
-                    .foregroundColor(.secondary)
+                    .foregroundColor(.secondary.opacity(0.65))
             }
-            .padding(.horizontal, 7)
+            .padding(.horizontal, 5)
             .padding(.vertical, 3)
-            .background(Color.primary.opacity(0.04))
-            .cornerRadius(AppRadius.sm)
+            .contentShape(Rectangle())
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
@@ -486,26 +441,6 @@ struct HeaderToolbarView: View {
         }
     }
 
-    private func documentButton(_ noteBinding: Binding<NoteItem>) -> some View {
-        let note = noteBinding.wrappedValue
-        let icon = note.pptxPath != nil ? "sparkles.tv" : (note.pdfPath != nil ? "doc.richtext.fill" : "paperclip")
-        let help = note.pptxPath != nil ? "View Attached Slides" : (note.pdfPath != nil ? "View Attached PDF" : "Attach PDF or Presentation…")
-        return ToolbarIconButton(
-            icon: icon,
-            helpText: help,
-            isActive: note.hasAttachedDocument,
-            activeColor: note.pptxPath != nil ? primaryAccent : SemanticColor.pdfBadge
-        ) {
-            if note.pptxPath != nil {
-                editMode = (editMode == .pptx ? .split : .pptx)
-            } else if note.pdfPath != nil {
-                editMode = (editMode == .pdf ? .split : .pdf)
-            } else {
-                attachDocument()
-            }
-        }
-    }
-
     private var recordButton: some View {
         Button(action: toggleRecording) {
             HStack(spacing: 5) {
@@ -539,24 +474,24 @@ struct HeaderToolbarView: View {
                 Image(systemName: "sparkles")
                     .font(.system(size: 10, weight: .semibold))
                 if density < 1 {
-                    Text("AI Assistant")
+                    Text("Assistant")
                         .font(.system(size: 11, weight: .semibold))
                         .fixedSize()
                 }
             }
-            .foregroundColor(SemanticColor.aiAccent)
+            .foregroundColor(showAIAssistantPopover ? primaryAccent : Color.appTextBody(isDark))
             .padding(.horizontal, 8)
             .frame(height: 22)
-            .background(SemanticColor.aiAccentSurface)
+            .background(showAIAssistantPopover ? primaryAccent.opacity(0.14) : Color.primary.opacity(0.05))
             .cornerRadius(AppRadius.sm)
             .overlay(
                 RoundedRectangle(cornerRadius: AppRadius.sm)
-                    .stroke(SemanticColor.aiAccent.opacity(0.25), lineWidth: 1)
+                    .stroke(showAIAssistantPopover ? primaryAccent.opacity(0.35) : Color.subtleBorder(isDark), lineWidth: 0.75)
             )
         }
         .buttonStyle(.plain)
-        .help("AI Assistant: summarize, Q&A and flashcards with local Gemma")
-        .accessibilityLabel("AI Assistant")
+        .help("Study Assistant: summarize, extract action items, and flashcards")
+        .accessibilityLabel("Study Assistant")
         .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("OpenAIAssistant"))) { _ in
             showAIAssistantPopover = true
         }
@@ -564,58 +499,96 @@ struct HeaderToolbarView: View {
             AIStudyAssistantView(
                 note: noteBinding.wrappedValue,
                 isDark: isDark,
-                primaryAccent: SemanticColor.aiAccent,
+                primaryAccent: primaryAccent,
                 secondaryAccent: secondaryAccent,
                 onInsertSummary: { summaryBlock in
-                    noteBinding.wrappedValue.content += summaryBlock
-                    NotesDataManager.shared.saveNotes(notes)
+                    if !EditorBridge.shared.insertAtCursor(summaryBlock) {
+                        noteBinding.wrappedValue.content += summaryBlock
+                        NotesDataManager.shared.saveNotes(notes)
+                    }
                     showAIAssistantPopover = false
                 }
             )
         }
     }
 
-    /// Tools that fold away when the window is narrow.
-    private func overflowMenu(_ noteBinding: Binding<NoteItem>) -> some View {
-        Menu {
-            Button(action: { NotificationCenter.default.post(name: .openCalendarHub, object: nil) }) {
-                Label("Calendar & Daily Notes", systemImage: "calendar")
-            }
-            Button(action: { isGraphViewOpen = true }) {
-                Label("Knowledge Graph", systemImage: "circle.hexagonpath")
-            }
-            if density >= 3 {
-                Divider()
-                Button(action: {
+    /// Document & workspace actions consolidated cleanly into a single native menu.
+    private func documentMoreMenu(_ noteBinding: Binding<NoteItem>) -> some View {
+        let note = noteBinding.wrappedValue
+        return Menu {
+            Button(action: {
+                withAnimation(AppAnimation.micro) {
                     noteBinding.wrappedValue.isPinned.toggle()
                     dataManager.saveNotes(notes)
-                }) {
-                    Label(noteBinding.wrappedValue.isPinned ? "Unpin Note" : "Pin Note", systemImage: "pin")
                 }
-                Button(action: { withAnimation(AppAnimation.micro) { tabManager.goBack() } }) {
-                    Label("Back", systemImage: "chevron.left")
-                }
-                .disabled(!tabManager.canGoBack)
-                Button(action: { withAnimation(AppAnimation.micro) { tabManager.goForward() } }) {
-                    Label("Forward", systemImage: "chevron.right")
-                }
-                .disabled(!tabManager.canGoForward)
+            }) {
+                Label(note.isPinned ? "Unpin Note" : "Pin Note", systemImage: note.isPinned ? "pin.slash" : "pin")
             }
+
+            if note.pptxPath != nil {
+                Button(action: { editMode = (editMode == .pptx ? .split : .pptx) }) {
+                    Label(editMode == .pptx ? "Return to Editor" : "View Attached Slides", systemImage: "sparkles.tv")
+                }
+            } else if note.pdfPath != nil {
+                Button(action: { editMode = (editMode == .pdf ? .split : .pdf) }) {
+                    Label(editMode == .pdf ? "Return to Editor" : "View Attached PDF", systemImage: "doc.richtext")
+                }
+            } else {
+                Button(action: attachDocument) {
+                    Label("Attach PDF or Slides…", systemImage: "paperclip")
+                }
+            }
+
+            Button(action: {
+                withAnimation(AppAnimation.micro) {
+                    showFormatBar.toggle()
+                }
+            }) {
+                Label(showFormatBar ? "Hide Formatting Bar" : "Show Formatting Bar", systemImage: "textformat")
+            }
+
+            Button(action: {
+                withAnimation(AppAnimation.panel) {
+                    isFocusMode.toggle()
+                }
+            }) {
+                Label("Focus Mode", systemImage: "viewfinder")
+            }
+
+            Button(action: { NotificationCenter.default.post(name: .openExportModal, object: nil) }) {
+                Label("Export Note…", systemImage: "square.and.arrow.up")
+            }
+
+            if !isSidebarOpen || density >= 2 {
+                Divider()
+                Button(action: { NotificationCenter.default.post(name: .openCalendarHub, object: nil) }) {
+                    Label("Calendar & Daily Notes", systemImage: "calendar")
+                }
+                Button(action: { isGraphViewOpen = true }) {
+                    Label("Knowledge Graph", systemImage: "circle.hexagonpath")
+                }
+                Button(action: { isSettingsOpen = true }) {
+                    Label("Settings…", systemImage: "gearshape")
+                }
+            }
+
             Divider()
+
             Button(role: .destructive, action: { showTrashAlert = true }) {
                 Label("Move to Trash…", systemImage: "trash")
             }
         } label: {
-            Image(systemName: "ellipsis.circle")
+            Image(systemName: "ellipsis")
                 .font(.system(size: 12, weight: .medium))
                 .foregroundColor(.secondary)
                 .frame(width: 24, height: 24)
+                .contentShape(Rectangle())
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
-        .help("More")
-        .accessibilityLabel("More")
+        .help("Document Actions")
+        .accessibilityLabel("Document Actions")
     }
 
     private var settingsButton: some View {

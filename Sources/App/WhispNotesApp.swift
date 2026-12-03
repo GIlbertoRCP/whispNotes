@@ -6,8 +6,8 @@ public struct WhispNotesSwiftApp: App {
     @StateObject private var recorderVM = AudioRecorderViewModel()
     @StateObject private var playerVM = AudioPlayerViewModel()
     
-    @State private var notes: [NoteItem] = NotesDataManager.shared.loadNotes()
-    @State private var selectedNoteId: UUID? = NotesDataManager.shared.loadNotes().first?.id
+    @State private var notes: [NoteItem]
+    @State private var selectedNoteId: UUID?
     @State private var isCommandPaletteOpen = CommandLine.arguments.contains("--command-palette")
     @State private var isSettingsOpen = false
     @State private var isGraphViewOpen = false
@@ -20,6 +20,10 @@ public struct WhispNotesSwiftApp: App {
     }
 
     public init() {
+        let initialNotes = NotesDataManager.shared.loadNotes()
+        self._notes = State(initialValue: initialNotes)
+        self._selectedNoteId = State(initialValue: initialNotes.first(where: { $0.folder != "Trash" })?.id ?? initialNotes.first?.id)
+
         NSApplication.shared.setActivationPolicy(.regular)
         NSApplication.shared.activate(ignoringOtherApps: true)
         
@@ -47,12 +51,14 @@ public struct WhispNotesSwiftApp: App {
                     isGraphViewOpen: $isGraphViewOpen
                 )
             }
+            .ignoresSafeArea(.all, edges: .top)
             // Small enough to tile beside a meeting app on a laptop; the layout adapts below ~1000pt.
             .frame(minWidth: 720, minHeight: 520)
             .onAppear { configureRecording() }
             .onChange(of: quickRecordShortcutEnabled) { _, _ in configureGlobalShortcut() }
         }
         .windowStyle(.hiddenTitleBar)
+        .windowToolbarStyle(.unifiedCompact(showsTitle: false))
         .commands {
             CommandGroup(replacing: .newItem) {
                 Button("New Note") {
@@ -139,12 +145,26 @@ public struct WhispNotesSwiftApp: App {
 
             CommandGroup(replacing: .undoRedo) {
                 Button("Undo") {
-                    NotesDataManager.shared.undoManager?.undo()
+                    if let textView = NSApp.keyWindow?.firstResponder as? NSTextView,
+                       textView.undoManager?.canUndo == true {
+                        NSApp.sendAction(Selector(("undo:")), to: nil, from: nil)
+                    } else if NotesDataManager.shared.undoManager?.canUndo == true {
+                        NotesDataManager.shared.undoManager?.undo()
+                    } else {
+                        NSApp.sendAction(Selector(("undo:")), to: nil, from: nil)
+                    }
                 }
                 .keyboardShortcut("z", modifiers: .command)
 
                 Button("Redo") {
-                    NotesDataManager.shared.undoManager?.redo()
+                    if let textView = NSApp.keyWindow?.firstResponder as? NSTextView,
+                       textView.undoManager?.canRedo == true {
+                        NSApp.sendAction(Selector(("redo:")), to: nil, from: nil)
+                    } else if NotesDataManager.shared.undoManager?.canRedo == true {
+                        NotesDataManager.shared.undoManager?.redo()
+                    } else {
+                        NSApp.sendAction(Selector(("redo:")), to: nil, from: nil)
+                    }
                 }
                 .keyboardShortcut("z", modifiers: [.command, .shift])
             }

@@ -33,6 +33,15 @@ class GemmaLocalEngine: ObservableObject {
             combinedText += "\n\nAttached Presentation Slide Excerpts:\n" + pptxText.prefix(2500)
         }
         combinedText = truncateToContextWindow(combinedText)
+
+        // Tier 1 / Tier 2: Real Local LLM (Apple Intelligence or Local Ollama)
+        let llmPrompt = "Note title: \(note.title)\n\nContent:\n\(combinedText)\n\nWrite 4 concise markdown bullet points summarizing the key takeaways."
+        if let llmSummary = await LocalLLMProvider.shared.generate(
+            systemPrompt: "You are a concise study assistant. Return only markdown bullet points under '### Key Takeaways'.",
+            userPrompt: llmPrompt
+        ) {
+            return llmSummary.hasPrefix("#") ? llmSummary : "### Key Takeaways\n\(llmSummary)"
+        }
         
         let sentences = extractSentences(from: combinedText)
         guard !sentences.isEmpty else {
@@ -101,6 +110,28 @@ class GemmaLocalEngine: ObservableObject {
         var textToScan = note.content
         if !note.transcript.isEmpty {
             textToScan += "\n" + note.transcript.map { $0.text }.joined(separator: "\n")
+        }
+
+        // Tier 1 / Tier 2: Real Local LLM action item extraction
+        let truncated = truncateToContextWindow(textToScan, maxWords: 2000)
+        if let llmTasks = await LocalLLMProvider.shared.generate(
+            systemPrompt: "Extract concrete action items and to-dos from the notes. Return one action item per line with no numbering or intro text.",
+            userPrompt: truncated
+        ) {
+            let parsed = llmTasks
+                .components(separatedBy: "\n")
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .map { line -> String in
+                    var s = line
+                    for prefix in ["- [ ] ", "- [x] ", "- ", "* ", "• "] {
+                        if s.hasPrefix(prefix) { s = String(s.dropFirst(prefix.count)) }
+                    }
+                    return s.trimmingCharacters(in: .whitespaces)
+                }
+                .filter { $0.count > 3 }
+            if !parsed.isEmpty {
+                return Array(parsed.prefix(6))
+            }
         }
         
         let lines = textToScan.components(separatedBy: "\n")
@@ -244,6 +275,16 @@ class GemmaLocalEngine: ObservableObject {
             return "### \(icon) Document Summary: \(url.lastPathComponent)\n- Attached document ready in vault."
         }
 
+        // Tier 1 / Tier 2: Real Local LLM document summary
+        let truncatedDoc = truncateToContextWindow(text, maxWords: 2200)
+        if let llmDocSummary = await LocalLLMProvider.shared.generate(
+            systemPrompt: "Summarize the document into 5 concise markdown bullet points covering the core concepts.",
+            userPrompt: "Document: \(url.lastPathComponent)\n\n\(truncatedDoc)"
+        ) {
+            let headerIcon = isPPTX ? "📊 Presentation Summary" : "📑 PDF Summary"
+            return "### \(headerIcon): *\(url.lastPathComponent)*\n\n\(llmDocSummary)"
+        }
+
         let sentences = extractSentences(from: text)
         let wordCounts = calculateWordFrequencies(in: text)
         
@@ -372,7 +413,8 @@ class GemmaLocalEngine: ObservableObject {
         }
     }
     
-    /// Streaming version of custom Q&A yielding tokens in real-time
+    /// Streaming version of custom Q&A yielding real tokens from Apple Intelligence / Ollama,
+    /// falling back gracefully to on-device NLP excerpt extraction when no LLM backend is active.
     func askGemmaStreaming(
         prompt: String,
         note: NoteItem,
@@ -381,7 +423,36 @@ class GemmaLocalEngine: ObservableObject {
         isGenerating = true
         generationOutput = ""
         defer { isGenerating = false }
+
+        // Build grounded context from note, transcript, and attached PDF/PPTX
+        var context = "Note Title: \(note.title)\n\n\(note.content)"
+        if !note.transcript.isEmpty {
+            let transcriptText = note.transcript.map { "[\(formatTime($0.startTime))] \($0.speaker): \($0.text)" }.joined(separator: "\n")
+            context += "\n\nTranscript:\n\(transcriptText)"
+        }
+        if let pdfPath = note.pdfPath, let pdfURL = NotesDataManager.shared.resolveAttachmentURL(pdfPath),
+           let pdfText = NotesDataManager.shared.extractTextFromPDF(url: pdfURL, maxPages: 6) {
+            context += "\n\nAttached PDF (\(pdfURL.lastPathComponent)):\n\(pdfText.prefix(2500))"
+        } else if let pptxPath = note.pptxPath, let pptxURL = NotesDataManager.shared.resolveAttachmentURL(pptxPath),
+                  let pptxText = NotesDataManager.shared.extractTextFromPPTX(url: pptxURL, maxSlides: 8) {
+            context += "\n\nAttached Slides (\(pptxURL.lastPathComponent)):\n\(pptxText.prefix(2500))"
+        }
+        let truncatedContext = truncateToContextWindow(context, maxWords: 2400)
+
+        var streamed = ""
+        if let llmAnswer = await LocalLLMProvider.shared.stream(
+            systemPrompt: "You are a helpful, accurate local study assistant. Answer the user's question concisely using the provided note, transcript, and attached document context.",
+            userPrompt: "Context:\n\(truncatedContext)\n\nQuestion: \(prompt)",
+            onDelta: { delta in
+                streamed += delta
+                self.generationOutput = streamed
+                onToken(delta)
+            }
+        ) {
+            return llmAnswer
+        }
         
+        // Fallback: Built-In On-Device NLP excerpt extraction
         let fullAnswer = await askGemma(prompt: prompt, note: note)
         let words = fullAnswer.components(separatedBy: " ")
         
@@ -391,7 +462,7 @@ class GemmaLocalEngine: ObservableObject {
             accumulated += token
             generationOutput = accumulated
             onToken(token)
-            try? await Task.sleep(nanoseconds: 16_000_000) // ~16ms smooth streaming
+            try? await Task.sleep(nanoseconds: 12_000_000)
         }
         
         return fullAnswer

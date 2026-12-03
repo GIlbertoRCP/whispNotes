@@ -15,8 +15,10 @@ final class GraphLayoutModel: ObservableObject {
         var degree: Int
         var position: CGPoint
         var velocity: CGVector = .zero
-        /// Pill size in world points.
+        /// Collision footprint in world points: the circle plus its label underneath.
         var size: CGSize
+        /// The footprint's centre sits this far below the node centre (the label hangs under the circle).
+        var footprintOffsetY: CGFloat = 0
         var isFixed = false
     }
 
@@ -69,6 +71,25 @@ final class GraphLayoutModel: ObservableObject {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty { return "Untitled Note" }
         return trimmed.count > 42 ? String(trimmed.prefix(40)) + "…" : trimmed
+    }
+
+    private static let labelFont = NSFont.systemFont(ofSize: labelFontSize, weight: .medium)
+    /// Label size at 100% zoom; labels shrink with zoom down to `minLabelFontSize`.
+    static let labelFontSize: CGFloat = 10.5
+    static let minLabelFontSize: CGFloat = 8.5
+    static let labelGap: CGFloat = 8
+
+    /// Circle + floating label, with room to spare so labels stay clear when zoomed out to the label floor.
+    static func footprint(title: String, degree: Int) -> (size: CGSize, offsetY: CGFloat) {
+        let r = nodeRadius(degree: degree)
+        let label = (title as NSString).size(withAttributes: [.font: labelFont])
+        // Below the label-size floor a label is minLabelFontSize / (labelFontSize × zoom) larger in world
+        // units than at 100%; 20% slack covers fit-to-view zooms down to about 0.68.
+        let slack: CGFloat = 1.2
+        let width = max(r * 2, ceil(label.width) * slack) + 10
+        let height = r * 2 + labelGap + ceil(label.height) * slack + 4
+        // Top of the footprint is the top of the circle.
+        return (CGSize(width: width, height: height), height / 2 - r)
     }
 
     static func pillSize(title: String, degree: Int) -> CGSize {
@@ -125,7 +146,8 @@ final class GraphLayoutModel: ObservableObject {
                 hasAudio: note.audioPath != nil,
                 degree: degree[i],
                 position: previous[note.id] ?? CGPoint(x: r * cos(angle), y: r * sin(angle)),
-                size: Self.pillSize(title: title, degree: degree[i])
+                size: Self.footprint(title: title, degree: degree[i]).size,
+                footprintOffsetY: Self.footprint(title: title, degree: degree[i]).offsetY
             )
         }
         links = pairs.compactMap { p in
@@ -180,7 +202,8 @@ final class GraphLayoutModel: ObservableObject {
         guard !nodes.isEmpty, canvasSize.width > 0 else { return }
         var bounds = CGRect.null
         for n in nodes {
-            bounds = bounds.union(CGRect(x: n.position.x - n.size.width / 2, y: n.position.y - n.size.height / 2,
+            bounds = bounds.union(CGRect(x: n.position.x - n.size.width / 2,
+                                         y: n.position.y + n.footprintOffsetY - n.size.height / 2,
                                          width: n.size.width, height: n.size.height))
         }
         let margin: CGFloat = 48
@@ -202,18 +225,18 @@ final class GraphLayoutModel: ObservableObject {
 
     // MARK: Interaction
 
+    /// Visual radius of a circular node in world points, scaled gently by link degree.
+    static func nodeRadius(degree: Int) -> CGFloat {
+        min(14.0, 5.5 + CGFloat(degree) * 1.4)
+    }
+
     func hitTest(_ screenPoint: CGPoint) -> Int? {
         let p = toWorld(screenPoint)
-        let showsPills = scale >= Self.labelScale
         for i in nodes.indices.reversed() {
             let n = nodes[i]
-            if showsPills {
-                let rect = CGRect(x: n.position.x - n.size.width / 2, y: n.position.y - n.size.height / 2,
-                                  width: n.size.width, height: n.size.height)
-                if rect.contains(p) { return i }
-            } else {
-                let r = 9 / scale
-                if hypot(p.x - n.position.x, p.y - n.position.y) <= r { return i }
+            let r = max(Self.nodeRadius(degree: n.degree) + 5, 13 / scale)
+            if hypot(p.x - n.position.x, p.y - n.position.y) <= r {
+                return i
             }
         }
         return nil
@@ -317,6 +340,7 @@ final class GraphLayoutModel: ObservableObject {
         var vx = nodes.map { $0.velocity.dx }, vy = nodes.map { $0.velocity.dy }
         let w = nodes.map { $0.size.width }, h = nodes.map { $0.size.height }
         let fixed = nodes.map { $0.isFixed }
+        let off = nodes.map { $0.footprintOffsetY }
 
         // Many-body repulsion + rectangle collision (labels never overlap once settled).
         let charge: CGFloat = -520
@@ -331,8 +355,10 @@ final class GraphLayoutModel: ObservableObject {
                     vx[i] += dx * k; vy[i] += dy * k
                     vx[j] -= dx * k; vy[j] -= dy * k
                 }
+                // Collide the footprints (circle + label below), not the bare circles.
+                let fdy = (py[j] + off[j]) - (py[i] + off[i])
                 let overlapX = (w[i] + w[j]) / 2 + 12 - abs(dx)
-                let overlapY = (h[i] + h[j]) / 2 + 10 - abs(dy)
+                let overlapY = (h[i] + h[j]) / 2 + 6 - abs(fdy)
                 if overlapX > 0 && overlapY > 0 {
                     // Push apart along the axis that needs the smaller move.
                     if overlapX / max(w[i] + w[j], 1) < overlapY / max(h[i] + h[j], 1) {
@@ -340,7 +366,7 @@ final class GraphLayoutModel: ObservableObject {
                         if !fixed[i] { px[i] -= push }
                         if !fixed[j] { px[j] += push }
                     } else {
-                        let push = overlapY * 0.25 * (dy < 0 ? -1 : 1)
+                        let push = overlapY * 0.25 * (fdy < 0 ? -1 : 1)
                         if !fixed[i] { py[i] -= push }
                         if !fixed[j] { py[j] += push }
                     }
@@ -643,24 +669,25 @@ struct GraphViewModal: View {
         linkContext.stroke(normal, with: .color(secondaryAccent.opacity(isDark ? 0.4 : 0.5)), lineWidth: 1)
         context.stroke(strong, with: .color(primaryAccent), lineWidth: 1.8)
 
-        let showsPills = scale >= GraphLayoutModel.labelScale
+        let showsLabels = scale >= GraphLayoutModel.labelScale
         for (i, node) in nodes.enumerated() {
             let isSelected = i == selectedIndex
             let isHovered = i == hoveredIndex
+            let isSearchMatch = searchMatches?.contains(i) ?? false
             let inFocus = focus?.contains(i) ?? true
             var nodeContext = context
             nodeContext.opacity = inFocus ? 1 : 0.22
             let center = model.toScreen(node.position)
 
-            if showsPills || isHovered || isSelected || (searchMatches?.contains(i) ?? false) {
-                // Pills keep a readable size at low zoom when they're the thing you're looking at.
-                let pillScale = showsPills ? scale : max(scale, 0.8)
-                drawPill(node, at: center, scale: pillScale, selected: isSelected, hovered: isHovered, in: &nodeContext)
-            } else {
-                let r: CGFloat = isSelected ? 6 : 4.5
-                let dot = Path(ellipseIn: CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2))
-                nodeContext.fill(dot, with: .color(node.degree > 0 ? primaryAccent : secondaryAccent))
-            }
+            drawCircularNode(
+                node,
+                at: center,
+                scale: scale,
+                selected: isSelected,
+                hovered: isHovered,
+                showLabel: showsLabels || isHovered || isSelected || isSearchMatch,
+                in: &nodeContext
+            )
         }
     }
 
@@ -674,54 +701,68 @@ struct GraphViewModal: View {
         while x < size.width { grid.move(to: CGPoint(x: x, y: 0)); grid.addLine(to: CGPoint(x: x, y: size.height)); x += spacing }
         var y = oy
         while y < size.height { grid.move(to: CGPoint(x: 0, y: y)); grid.addLine(to: CGPoint(x: size.width, y: y)); y += spacing }
-        context.stroke(grid, with: .color(isDark ? Color.white.opacity(0.035) : Color.black.opacity(0.04)), lineWidth: 1)
+        context.stroke(grid, with: .color(isDark ? Color.white.opacity(0.03) : Color.black.opacity(0.035)), lineWidth: 1)
     }
 
-    private func drawPill(_ node: GraphLayoutModel.Node, at center: CGPoint, scale: CGFloat,
-                          selected: Bool, hovered: Bool, in context: inout GraphicsContext) {
-        var c = context
-        c.translateBy(x: center.x, y: center.y)
-        c.scaleBy(x: scale, y: scale)
+    /// Clean Obsidian-style degree-sized circular node with a floating readable label underneath.
+    private func drawCircularNode(
+        _ node: GraphLayoutModel.Node,
+        at center: CGPoint,
+        scale: CGFloat,
+        selected: Bool,
+        hovered: Bool,
+        showLabel: Bool,
+        in context: inout GraphicsContext
+    ) {
+        let baseRadius = GraphLayoutModel.nodeRadius(degree: node.degree) * max(0.75, min(1.35, scale))
+        let radius = (selected || hovered) ? baseRadius + 1.8 : baseRadius
+        let nodeColor: Color = selected ? primaryAccent : (node.degree > 0 ? primaryAccent.opacity(0.88) : secondaryAccent.opacity(0.78))
 
-        let w = node.size.width, h = node.size.height
-        let rect = CGRect(x: -w / 2, y: -h / 2, width: w, height: h)
-        let pill = Path(roundedRect: rect, cornerRadius: h / 2)
-        let onAccent = Color.onAccent(isDark)
-
+        // Subtle outer halo for selected / hovered node
         if selected || hovered {
-            var shadow = c
-            shadow.addFilter(.shadow(color: Color.black.opacity(isDark ? 0.45 : 0.15), radius: 6, x: 0, y: 2))
-            shadow.fill(pill, with: .color(selected ? primaryAccent : Color.cardBackgroundElevated(isDark)))
-        } else {
-            c.fill(pill, with: .color(Color.cardBackgroundElevated(isDark)))
-        }
-        c.stroke(pill, with: .color(selected ? primaryAccent : (hovered ? primaryAccent.opacity(0.85) : Color.strongBorder(isDark).opacity(0.6))),
-                 lineWidth: (selected ? 1.6 : 1) / scale)
-
-        let iconColor: Color = selected ? onAccent : (node.degree > 0 ? primaryAccent : secondaryAccent)
-        let iconCenter = CGPoint(x: rect.minX + 10 + 4, y: 0)
-        if node.hasAudio {
-            var icon = c.resolve(Image(systemName: "waveform"))
-            icon.shading = .color(iconColor)
-            c.draw(icon, in: CGRect(x: iconCenter.x - 5, y: -5, width: 10, height: 10))
-        } else {
-            c.fill(Path(ellipseIn: CGRect(x: iconCenter.x - 3.5, y: -3.5, width: 7, height: 7)), with: .color(iconColor))
+            let haloR = radius + 5
+            let halo = Path(ellipseIn: CGRect(x: center.x - haloR, y: center.y - haloR, width: haloR * 2, height: haloR * 2))
+            context.fill(halo, with: .color(primaryAccent.opacity(selected ? 0.22 : 0.14)))
         }
 
-        let title = Text(node.title)
-            .font(.system(size: 12, weight: .semibold))
-            .foregroundColor(selected ? onAccent : Color.appText(isDark))
-        c.draw(title, at: CGPoint(x: rect.minX + 10 + 8 + 6, y: 0), anchor: .leading)
+        // Core circle
+        let circle = Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2))
+        context.fill(circle, with: .color(nodeColor))
+        context.stroke(
+            circle,
+            with: .color(selected ? Color.appText(isDark).opacity(0.9) : Color.panelBackground(isDark).opacity(0.85)),
+            lineWidth: selected ? 1.8 : 1.2
+        )
 
-        if node.degree > 0 {
-            let bw = GraphLayoutModel.badgeWidth(node.degree)
-            let badgeRect = CGRect(x: rect.maxX - 10 - bw, y: -8, width: bw, height: 16)
-            c.fill(Path(roundedRect: badgeRect, cornerRadius: AppRadius.xs),
-                   with: .color(selected ? onAccent.opacity(0.18) : primaryAccent.opacity(0.18)))
-            let count = Text("\(node.degree)")
-                .font(.system(size: 10, weight: .bold, design: .monospaced))
-                .foregroundColor(selected ? onAccent : primaryAccent)
-            c.draw(count, at: CGPoint(x: badgeRect.midX, y: 0), anchor: .center)
+        // Floating label underneath the node
+        if showLabel {
+            let labelY = center.y + radius + GraphLayoutModel.labelGap * min(scale, 1)
+            // Labels shrink with zoom (down to a readable floor) so the layout's footprints stay accurate.
+            let zoomFactor = min(1, scale)
+            let base = max(GraphLayoutModel.minLabelFontSize, GraphLayoutModel.labelFontSize * zoomFactor)
+            let fontSize: CGFloat = (selected || hovered) ? base + 1 : base
+            let titleText = Text(node.title)
+                .font(.system(size: fontSize, weight: (selected || hovered) ? .semibold : .medium))
+                .foregroundColor((selected || hovered) ? Color.appText(isDark) : Color.appTextMuted(isDark))
+
+            let resolved = context.resolve(titleText)
+            let textSize = resolved.measure(in: CGSize(width: 220, height: 24))
+
+            if selected || hovered {
+                let padX: CGFloat = 7
+                let padY: CGFloat = 3
+                let bgRect = CGRect(
+                    x: center.x - textSize.width / 2 - padX,
+                    y: labelY - padY,
+                    width: textSize.width + padX * 2,
+                    height: textSize.height + padY * 2
+                )
+                let bgPath = Path(roundedRect: bgRect, cornerRadius: AppRadius.xs)
+                context.fill(bgPath, with: .color(Color.cardBackgroundElevated(isDark).opacity(0.94)))
+                context.stroke(bgPath, with: .color(Color.subtleBorder(isDark)), lineWidth: 0.75)
+            }
+
+            context.draw(resolved, at: CGPoint(x: center.x, y: labelY), anchor: .top)
         }
     }
 

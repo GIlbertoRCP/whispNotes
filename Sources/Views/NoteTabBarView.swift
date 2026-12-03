@@ -78,8 +78,8 @@ struct NoteTabBarView: View {
                         .buttonStyle(.plain)
                         .help("New Tab (⌘T)")
                     }
-                    .padding(.horizontal, 4)
-                    .padding(.vertical, 1.5)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
                     .onChange(of: tabManager.activeTabId) { _, newActiveId in
                         if let id = newActiveId {
                             withAnimation(.easeInOut(duration: 0.2)) {
@@ -92,8 +92,8 @@ struct NoteTabBarView: View {
             
             Spacer(minLength: 0)
         }
-        .frame(height: 28)
-        .background(Color.sidebarBackground(isDark))
+        .frame(height: 30)
+        .background(Color.panelBackground(isDark))
         .overlay(
             Rectangle()
                 .fill(Color.subtleBorder(isDark))
@@ -138,56 +138,33 @@ struct TabItemView: View {
             
             // Note Title
             Text(note.title.isEmpty ? "Untitled Note" : note.title)
-                .font(.system(size: 11, weight: isActive ? .semibold : .regular))
-                .foregroundColor(isActive ? (isDark ? .white : .black) : .secondary)
+                .font(.system(size: 11.5, weight: isActive ? .semibold : .regular))
+                .foregroundColor(isActive ? Color.appText(isDark) : .secondary)
                 .lineLimit(1)
                 .truncationMode(.tail)
-                .frame(maxWidth: 110, alignment: .leading)
+                .frame(maxWidth: 160, alignment: .leading)
             
             // Close Tab Button (Shows on hover or active)
             Button(action: onClose) {
                 Image(systemName: "xmark")
                     .font(.system(size: 8, weight: .bold))
                     .foregroundColor(isHovered || isActive ? .secondary : .clear)
-                    .frame(width: 12, height: 12)
-                    .background(isHovered ? Color.primary.opacity(0.12) : Color.clear)
+                    .frame(width: 14, height: 14)
+                    .background(isHovered ? Color.primary.opacity(0.10) : Color.clear)
                     .clipShape(Circle())
             }
             .buttonStyle(.plain)
             .help("Close Tab (⌘W)")
         }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 2)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
         .background(
-            ZStack {
-                if isActive {
-                    RoundedRectangle(cornerRadius: AppRadius.sm)
-                        .fill(Color.cardBackgroundElevated(isDark))
-                        .shadow(color: Color.black.opacity(isDark ? 0.25 : 0.06), radius: 2, x: 0, y: 1)
-                } else if isHovered {
-                    RoundedRectangle(cornerRadius: AppRadius.sm)
-                        .fill(Color.primary.opacity(0.04))
-                }
-            }
-        )
-        .overlay(
-            Group {
-                if isActive {
-                    RoundedRectangle(cornerRadius: AppRadius.sm)
-                        .stroke(Color.subtleBorder(isDark), lineWidth: 0.8)
-                }
-            }
-        )
-        .overlay(
-            Group {
-                if isActive {
-                    RoundedRectangle(cornerRadius: 1)
-                        .fill(primaryAccent)
-                        .frame(height: 1.5)
-                        .padding(.horizontal, 6)
-                }
-            },
-            alignment: .bottom
+            RoundedRectangle(cornerRadius: AppRadius.sm)
+                .fill(
+                    isActive
+                        ? (isDark ? Color.white.opacity(0.10) : Color.black.opacity(0.07))
+                        : (isHovered ? Color.primary.opacity(0.05) : Color.clear)
+                )
         )
         .contentShape(Rectangle())
         .onTapGesture {

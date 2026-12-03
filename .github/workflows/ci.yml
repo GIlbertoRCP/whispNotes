@@ -8,14 +8,12 @@ on:
 
 jobs:
   build-and-test:
-    runs-on: macos-14
+    # macos-14 was retired by GitHub; macos-latest tracks the current supported image.
+    runs-on: macos-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-
-      - name: Select Xcode Version
-        run: sudo xcode-select -s /Applications/Xcode_15.4.app/Contents/Developer || true
 
       - name: Check Swift Version
         run: swift --version

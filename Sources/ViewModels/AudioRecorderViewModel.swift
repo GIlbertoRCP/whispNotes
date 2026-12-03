@@ -7,6 +7,8 @@ class AudioRecorderViewModel: ObservableObject {
     @Published var isRecording = false
     @Published var audioLevel: Float = 0.0
     @Published var recordingTime: Double = 0.0
+    /// Shown when macOS microphone permission is denied or restricted.
+    @Published var showMicrophonePermissionAlert = false
     /// The note this recording belongs to, fixed when it starts, so switching notes mid-meeting can't misfile it.
     @Published private(set) var recordingNoteId: UUID?
     /// Notes whose recording is being transcribed right now.
@@ -61,11 +63,17 @@ class AudioRecorderViewModel: ObservableObject {
             AVCaptureDevice.requestAccess(for: .audio) { [weak self] granted in
                 Task { @MainActor [weak self] in
                     guard let self = self else { return }
-                    self.performStartRecording()
+                    if granted {
+                        self.performStartRecording()
+                    } else {
+                        self.recordingNoteId = nil
+                        self.showMicrophonePermissionAlert = true
+                    }
                 }
             }
         } else {
-            self.performStartRecording()
+            self.recordingNoteId = nil
+            self.showMicrophonePermissionAlert = true
         }
     }
 

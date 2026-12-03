@@ -20,7 +20,34 @@ class NotesDataManager: ObservableObject {
     public weak var undoManager: UndoManager?
     
     private var pendingSaveWorkItem: DispatchWorkItem?
+    private var latestNotesSnapshot: [NoteItem]?
     private let ioQueue = DispatchQueue(label: "com.whispnotes.datamanager.io", qos: .userInitiated)
+
+    init() {
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.willTerminateNotification,
+            object: nil,
+            queue: nil
+        ) { [weak self] _ in
+            self?.flushPendingSaveSynchronously()
+        }
+    }
+
+    /// Immediately flushes any debounced write to disk synchronously (used on app termination)
+    /// and prunes any orphaned attachment files no longer referenced by any note.
+    func flushPendingSaveSynchronously() {
+        pendingSaveWorkItem?.cancel()
+        pendingSaveWorkItem = nil
+        guard let snapshot = latestNotesSnapshot else { return }
+        ioQueue.sync {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = .prettyPrinted
+            if let data = try? encoder.encode(snapshot) {
+                try? data.write(to: self.fileURL, options: .atomic)
+            }
+            _ = self.cleanupOrphanedAttachmentsUnlocked(keeping: snapshot)
+        }
+    }
     
     /// Register a structural operation (Delete, Move, Rename, Pin, Restore) on the native undo stack
     func registerStructuralUndo(
@@ -95,6 +122,7 @@ class NotesDataManager: ObservableObject {
 
     func saveNotes(_ notes: [NoteItem], debounce: Bool = true) {
         pendingSaveWorkItem?.cancel()
+        latestNotesSnapshot = notes
         
         DispatchQueue.main.async {
             self.isSaving = true
@@ -126,6 +154,57 @@ class NotesDataManager: ObservableObject {
     
     func saveNotesImmediately(_ notes: [NoteItem]) {
         saveNotes(notes, debounce: false)
+    }
+
+    /// Removes attachment files in `Attachments/` that are no longer referenced by any note's
+    /// audio, PDF, PPTX, attachment list, or embedded Markdown image links.
+    @discardableResult
+    func cleanupOrphanedAttachments(keeping notes: [NoteItem], in directory: URL? = nil) -> Int {
+        return ioQueue.sync {
+            cleanupOrphanedAttachmentsUnlocked(keeping: notes, in: directory)
+        }
+    }
+
+    private func cleanupOrphanedAttachmentsUnlocked(keeping notes: [NoteItem], in directory: URL? = nil) -> Int {
+        let fm = FileManager.default
+        let targetDir = directory ?? attachmentsDir
+        guard let files = try? fm.contentsOfDirectory(at: targetDir, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else {
+            return 0
+        }
+        guard !files.isEmpty else { return 0 }
+
+        var referenced = Set<String>()
+        let attachmentRefRegex = try? NSRegularExpression(pattern: #"(?:attachment:(?://)?|!\[\[)([^\]\)\|\n]+)"#)
+
+        for note in notes {
+            for rawPath in [note.audioPath, note.pdfPath, note.pptxPath].compactMap({ $0 }) {
+                referenced.insert((rawPath as NSString).lastPathComponent)
+            }
+            for att in note.attachments {
+                referenced.insert((att.relativePath as NSString).lastPathComponent)
+                referenced.insert((att.fileName as NSString).lastPathComponent)
+            }
+            if let regex = attachmentRefRegex, !note.content.isEmpty {
+                let nsContent = note.content as NSString
+                for match in regex.matches(in: note.content, range: NSRange(location: 0, length: nsContent.length)) {
+                    let target = nsContent.substring(with: match.range(at: 1)).trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !target.isEmpty {
+                        referenced.insert((target as NSString).lastPathComponent)
+                    }
+                }
+            }
+        }
+
+        var removedCount = 0
+        for fileURL in files {
+            let name = fileURL.lastPathComponent
+            if !referenced.contains(name) {
+                if (try? fm.removeItem(at: fileURL)) != nil {
+                    removedCount += 1
+                }
+            }
+        }
+        return removedCount
     }
     
     // MARK: - Attachment & File Sandbox Management
@@ -548,57 +627,54 @@ class NotesDataManager: ObservableObject {
                 title: "Welcome to WhispNotes",
                 folder: "General",
                 content: """
-                # 🚀 Welcome to WhispNotes
+                # Welcome to WhispNotes
 
-                WhispNotes is a **100% private, on-device intelligence workspace** designed for researchers, engineers, and students. Everything runs natively on Apple Silicon with **zero cloud dependencies** or background web servers.
+                WhispNotes is a **100% private, native macOS workspace** for Markdown notes, on-device audio transcription, and local AI study tools — with **zero cloud uploads**.
 
                 ---
 
-                ## 🧠 Interactive Mermaid.js Architecture Diagrams
-                WhispNotes automatically renders live vector diagrams directly from markdown:
+                ## Highlights
+                - **4 Signature Themes**: Switch between *Editorial*, *Studio*, *Botanical*, and *Nocturne* in Settings (`⌘,`) — each with its own paper/surface palette, ink ramp, caret, and code syntax highlighting.
+                - **On-Device Transcription**: Record directly into any note (`⌃⌥⌘R`) with chunked offline Apple Speech Recognition or optional local `whisper.cpp` (`whisper-cli`).
+                - **Local Study Assistant**: Summarize notes, extract action items, generate flashcards, and ask grounded questions via **Apple Intelligence**, **Local Ollama**, or built-in **On-Device NLP**.
+                - **Live Markdown & Interactive Outline**: Syntax-highlighted editing, cursor-aware formatting (`⌘B` / `⌘I`), clickable Outline navigation, KaTeX math, and Mermaid diagrams.
 
+                ---
+
+                ## Interactive Diagrams & Math
                 ```mermaid
                 flowchart LR
-                    Audio[🎙️ Lecture Audio] --> Whisper[Local Whisper AI]
-                    PDF[📄 PDF Attachment] --> Reader[Native PDFKit]
-                    Whisper --> Sync[Diarized Sync Engine]
-                    Reader --> Graph[Obsidian Knowledge Graph]
-                    Sync --> Vault[(Encrypted Local Vault)]
+                    Audio[Audio Note] --> Speech[Apple Speech / Whisper]
+                    Docs[PDF & Slides] --> Reader[Native Viewer]
+                    Speech --> Assistant[Apple Intelligence / Ollama]
+                    Reader --> Graph[Knowledge Graph]
+                    Assistant --> Vault[(Local Vault)]
                     Graph --> Vault
                 ```
 
-                ---
-
-                ## 📐 Native KaTeX LaTeX Math Rendering
-                Write inline math like $E = mc^2$ or full display equations with live LaTeX typesetting:
+                Inline math like $E = mc^2$ and display equations render natively:
 
                 $$
                 f(x) = \\int_{-\\infty}^{\\infty} \\hat{f}(\\xi) e^{2 \\pi i \\xi x} d\\xi
                 $$
 
-                $$
-                \\nabla \\times \\mathbf{B} = \\mu_0 \\mathbf{J} + \\mu_0 \\epsilon_0 \\frac{\\partial \\mathbf{E}}{\\partial t}
-                $$
-
                 ---
 
-                ## ⚡ Key Shortcuts & Features
-                - **`⌘N`** — New note
-                - **`⌘T`** — New tab
-                - **`⌘K`** — Quick search palette
-                - **`⇧⌘F`** — Find in every note and transcript
-                - **`⌘G`** — Knowledge graph
+                ## Essential Shortcuts
+                - **`⌘K`** — Command Palette (search notes, transcripts, or type `>` for actions)
+                - **`⌘N`** / **`⌘T`** — New note / New tab
+                - **`⌃⌥⌘R`** — Quick Record from anywhere
+                - **`⇧⌘F`** — Full-text vault search
+                - **`⌘G`** — Knowledge Graph
                 - **`⌘D`** — Today's daily note
                 - **`⇧⌘D`** — Focus mode
-                - **`⌘B` / `⌘I`** — Bold / italic
-                - **`⌘[` / `⌘]`** — Back / forward
-                - **`⌘,`** — Settings and themes
+                - **`⌘B` / `⌘I`** — Bold / Italic at cursor
+                - **`⌘,`** — Settings & Themes
 
                 ---
 
-                ## 🔗 Knowledge Connections & Backlinks
-                Connect ideas effortlessly using wiki-links: check out [[Lecture Notes]] and [[Technical Architecture]].
-                Use hashtags like `#research`, `#ai`, and `#engineering` to organize topics across folders.
+                ## Knowledge Connections
+                Connect ideas using wiki-links like [[Lecture Notes]] and [[Technical Architecture]], or organize across folders with `#research` and `#engineering`.
                 """,
                 timestamp: Date(),
                 audioPath: nil,

@@ -80,7 +80,7 @@ final class PPTXDocumentCache {
 }
 
 // MARK: - Native Swift OpenXML PPTX Parsing Engine
-final class PPTXEngine {
+final class PPTXEngine: @unchecked Sendable {
     static let shared = PPTXEngine()
     
     private let parseQueue = DispatchQueue(label: "com.whispnotes.pptxengine", qos: .userInitiated)

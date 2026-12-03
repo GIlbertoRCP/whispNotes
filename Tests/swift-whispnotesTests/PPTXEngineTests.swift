@@ -73,7 +73,7 @@ final class PPTXEngineTests: XCTestCase {
         XCTAssertEqual(note.attachedDocumentPath, "cs101_lec5.pptx")
         
         // PDF fallback check
-        var pdfNote = NoteItem(
+        let pdfNote = NoteItem(
             title: "Reading Assignment",
             folder: "CS101",
             content: "Research Paper",
