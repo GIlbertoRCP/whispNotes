@@ -15,15 +15,7 @@ let package = Package(
         .target(
             name: "WhispNotesLibrary",
             path: "Sources",
-            exclude: ["AppMain"],
-            linkerSettings: [
-                .unsafeFlags([
-                    "-Xlinker", "-sectcreate",
-                    "-Xlinker", "__TEXT",
-                    "-Xlinker", "__info_plist",
-                    "-Xlinker", "Info.plist"
-                ])
-            ]
+            exclude: ["AppMain"]
         ),
         .executableTarget(
             name: "swift-whispnotes",

@@ -7,17 +7,17 @@ struct WaveformVisualizerView: View {
     let barCount: Int = 8
     
     var body: some View {
-        HStack(spacing: 3) {
+        HStack(spacing: 2.5) {
             ForEach(0..<barCount, id: \.self) { i in
                 let factor = sin(Double(i) * 0.8 + Date().timeIntervalSince1970 * 6)
-                let height = max(4.0, CGFloat(level * 24.0) * (0.3 + 0.7 * abs(CGFloat(factor))))
+                let height = max(3.5, CGFloat(level * 20.0) * (0.3 + 0.7 * abs(CGFloat(factor))))
                 
-                RoundedRectangle(cornerRadius: 2)
+                Capsule()
                     .fill(primaryColor)
-                    .frame(width: 3, height: height)
+                    .frame(width: 2.5, height: height)
             }
         }
-        .frame(height: 24)
+        .frame(height: 20)
     }
 }
 
@@ -26,49 +26,92 @@ struct InteractiveWaveformView: View {
     let currentTime: Double
     let duration: Double
     let isPlaying: Bool
+    let isDark: Bool
     let primaryAccent: Color
     let audioURL: URL?
     var onSeek: (Double) -> Void
     
-    let barCount: Int = 44
+    let barCount: Int = 88
     @State private var samplePeaks: [CGFloat] = []
+    @State private var hoverRatio: CGFloat? = nil
 
     var body: some View {
         GeometryReader { geo in
-            let width = geo.size.width
+            let width = max(1, geo.size.width)
             let height = geo.size.height
             let progress = duration > 0 ? min(1.0, max(0.0, currentTime / duration)) : 0.0
             let peaksToDisplay = samplePeaks.isEmpty ? generateDefaultPeaks(count: barCount) : samplePeaks
 
             ZStack(alignment: .leading) {
-                // Waveform Bars
-                HStack(spacing: 2) {
+                // High-resolution Waveform Bars
+                HStack(spacing: 1.5) {
                     ForEach(0..<min(barCount, peaksToDisplay.count), id: \.self) { i in
                         let barProgress = Double(i) / Double(barCount)
                         let isPlayed = barProgress <= progress
+                        let isHoveredAhead = hoverRatio.map { barProgress <= Double($0) && !isPlayed } ?? false
                         let peakValue = peaksToDisplay[i]
-                        let barHeight = max(4.0, height * peakValue)
+                        let barHeight = max(3.0, (height - 4) * peakValue)
                         
-                        RoundedRectangle(cornerRadius: 2)
-                            .fill(isPlayed ? primaryAccent : primaryAccent.opacity(0.25))
+                        Capsule()
+                            .fill(
+                                isPlayed
+                                    ? primaryAccent
+                                    : (isHoveredAhead ? primaryAccent.opacity(0.45) : Color.primary.opacity(isDark ? 0.16 : 0.14))
+                            )
+                            .frame(maxWidth: .infinity)
                             .frame(height: barHeight)
                     }
                 }
                 .frame(width: width, height: height, alignment: .center)
                 
-                // Playhead Indicator
-                Rectangle()
-                    .fill(Color.primary)
+                // Crisp Playhead Indicator
+                Capsule()
+                    .fill(Color.appText(isDark))
                     .frame(width: 1.5, height: height)
-                    .offset(x: width * CGFloat(progress))
+                    .offset(x: max(0, min(width - 1.5, width * CGFloat(progress))))
+
+                // Subtle Hover Scrub Line & Live Time Preview
+                if let ratio = hoverRatio, duration > 0 {
+                    let xPos = max(0, min(width, width * ratio))
+                    Rectangle()
+                        .fill(Color.secondary.opacity(0.55))
+                        .frame(width: 1, height: height)
+                        .offset(x: xPos)
+                        .allowsHitTesting(false)
+
+                    Text(formatTime(duration * Double(ratio)))
+                        .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                        .foregroundColor(Color.appText(isDark))
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 2)
+                        .background(Color.cardBackgroundElevated(isDark))
+                        .cornerRadius(AppRadius.xs)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: AppRadius.xs)
+                                .stroke(Color.subtleBorder(isDark), lineWidth: 0.5)
+                        )
+                        .position(x: max(24, min(width - 24, xPos)), y: -10)
+                        .allowsHitTesting(false)
+                }
             }
             .contentShape(Rectangle())
+            .onContinuousHover { phase in
+                switch phase {
+                case .active(let location):
+                    hoverRatio = min(1.0, max(0.0, location.x / width))
+                case .ended:
+                    hoverRatio = nil
+                }
+            }
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { value in
                         let ratio = min(1.0, max(0.0, value.location.x / width))
-                        let targetTime = duration * Double(ratio)
-                        onSeek(targetTime)
+                        hoverRatio = ratio
+                        onSeek(duration * Double(ratio))
+                    }
+                    .onEnded { _ in
+                        hoverRatio = nil
                     }
             )
         }
@@ -90,13 +133,13 @@ struct InteractiveWaveformView: View {
 
     private func generateDefaultPeaks(count: Int) -> [CGFloat] {
         (0..<count).map { i in
-            let factor = sin(Double(i) * 0.4) * cos(Double(i) * 0.7)
-            return CGFloat(max(0.15, min(1.0, 0.35 + 0.65 * abs(factor))))
+            let factor = sin(Double(i) * 0.35) * cos(Double(i) * 0.65)
+            return CGFloat(max(0.14, min(0.95, 0.30 + 0.60 * abs(factor))))
         }
     }
 }
 
-// MARK: - Audio Player Bottom Bar View
+// MARK: - Compact Audio Player Bottom Bar View (54pt)
 struct AudioPlayerBarView: View {
     @Binding var note: NoteItem
     @Binding var notes: [NoteItem]
@@ -123,102 +166,64 @@ struct AudioPlayerBarView: View {
     }
 
     var body: some View {
-        HStack(spacing: 16) {
-            // Left Controls
-            HStack(spacing: 10) {
+        HStack(spacing: 14) {
+            // Left: Transport Controls
+            HStack(spacing: 8) {
                 Button(action: { playerVM.rewind5Seconds() }) {
                     Image(systemName: "gobackward.5")
-                        .font(.title3)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundColor(.secondary)
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .help("Back 5 Seconds (⌥⌘←)")
                 .accessibilityLabel("Rewind 5 Seconds")
-                .accessibilityHint("Jumps playback back by 5 seconds")
                 
                 Button(action: { playerVM.togglePlayPause() }) {
-                    Image(systemName: playerVM.isPlaying ? "pause.circle.fill" : "play.circle.fill")
-                        .font(.system(size: 34))
-                        .foregroundColor(primaryAccent)
+                    ZStack {
+                        Circle()
+                            .fill(isDark ? Color.white.opacity(0.12) : Color.black.opacity(0.08))
+                            .frame(width: 30, height: 30)
+                        Circle()
+                            .stroke(primaryAccent.opacity(0.45), lineWidth: 1)
+                            .frame(width: 30, height: 30)
+                        Image(systemName: playerVM.isPlaying ? "pause.fill" : "play.fill")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(primaryAccent)
+                            .offset(x: playerVM.isPlaying ? 0 : 1)
+                    }
                 }
                 .buttonStyle(.plain)
+                .help(playerVM.isPlaying ? "Pause (Space)" : "Play (Space)")
                 .accessibilityLabel(playerVM.isPlaying ? "Pause Audio" : "Play Audio")
-                .accessibilityHint("Toggles audio playback")
 
                 Button(action: { playerVM.forward5Seconds() }) {
                     Image(systemName: "goforward.5")
-                        .font(.title3)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundColor(.secondary)
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .help("Forward 5 Seconds (⌥⌘→)")
                 .accessibilityLabel("Fast Forward 5 Seconds")
-                .accessibilityHint("Jumps playback forward by 5 seconds")
             }
-            
-            // Middle Interactive Waveform Track & Bookmark Markers
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: AppSpacing.sm) {
-                    Text(note.title.isEmpty ? "Untitled Note" : note.title)
-                        .font(.system(size: 11, weight: .semibold))
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .layoutPriority(-1)
 
-                    // Add Timeline Flag Bookmark Button
-                    Button(action: { showBookmarkPopover.toggle() }) {
-                        HStack(spacing: 4) {
-                            Image(systemName: "flag.fill")
-                                .font(.system(size: 9))
-                                .foregroundColor(primaryAccent)
-                            if barWidth >= 560 {
-                                Text("Flag")
-                                    .font(.system(size: 10, weight: .bold))
-                                    .foregroundColor(primaryAccent)
-                                    .fixedSize()
-                            }
-                        }
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(primaryAccent.opacity(0.15))
-                        .cornerRadius(AppRadius.xs)
-                    }
-                    .buttonStyle(.plain)
-                    .help("Flag this moment (\(formatTime(playerVM.currentTime)))")
-                    .popover(isPresented: $showBookmarkPopover) {
-                        VStack(alignment: .leading, spacing: AppSpacing.sm) {
-                            Text("Flag \(formatTime(playerVM.currentTime))")
-                                .font(.headline)
-                            TextField("Label, e.g. Exam topic", text: $newBookmarkTitle, onCommit: {
-                                addBookmark()
-                            })
-                            .textFieldStyle(.roundedBorder)
-                            .frame(width: 220)
+            // Center: Timestamps flanking the high-res waveform & bookmark pins
+            HStack(spacing: 10) {
+                Text(formatTime(playerVM.currentTime))
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor(Color.appTextBody(isDark))
+                    .monospacedDigit()
+                    .fixedSize()
 
-                            HStack {
-                                Spacer()
-                                Button("Cancel") { showBookmarkPopover = false; newBookmarkTitle = "" }
-                                    .keyboardShortcut(.cancelAction)
-                                Button("Add Flag") { addBookmark() }
-                                    .keyboardShortcut(.defaultAction)
-                                    .buttonStyle(.borderedProminent)
-                            }
-                            .controlSize(.small)
-                        }
-                        .padding(AppSpacing.lg)
-                    }
-                    
-                    Spacer(minLength: AppSpacing.sm)
-
-                    Text("\(formatTime(playerVM.currentTime)) / \(formatTime(playerVM.duration))")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundColor(.secondary)
-                        .monospacedDigit()
-                        .fixedSize()
-                }
-                
-                // Interactive Waveform Track & Bookmark Markers Overlay
                 ZStack(alignment: .leading) {
                     InteractiveWaveformView(
                         currentTime: playerVM.currentTime,
                         duration: playerVM.duration,
                         isPlaying: playerVM.isPlaying,
+                        isDark: isDark,
                         primaryAccent: primaryAccent,
                         audioURL: resolvedAudioURL,
                         onSeek: { target in
@@ -226,32 +231,83 @@ struct AudioPlayerBarView: View {
                         }
                     )
 
-                    // Flags
-                    GeometryReader { geo in
-                        ForEach(note.bookmarks) { bm in
-                            let ratio = playerVM.duration > 0 ? bm.time / playerVM.duration : 0.0
-                            let xPos = geo.size.width * CGFloat(min(1.0, max(0.0, ratio)))
-                            
-                            Button(action: { playerVM.seek(to: bm.time) }) {
-                                Image(systemName: "flag.fill")
-                                    .font(.system(size: 10))
-                                    .foregroundColor(primaryAccent)
+                    // Bookmark Flags along the waveform track
+                    if !note.bookmarks.isEmpty {
+                        GeometryReader { geo in
+                            ForEach(note.bookmarks) { bm in
+                                let ratio = playerVM.duration > 0 ? bm.time / playerVM.duration : 0.0
+                                let xPos = geo.size.width * CGFloat(min(1.0, max(0.0, ratio)))
+                                
+                                Button(action: { playerVM.seek(to: bm.time) }) {
+                                    Image(systemName: "flag.fill")
+                                        .font(.system(size: 8.5))
+                                        .foregroundColor(SemanticColor.warning)
+                                }
+                                .buttonStyle(.plain)
+                                .position(x: xPos, y: 4)
+                                .help("\(bm.label) (\(formatTime(bm.time)))")
                             }
-                            .buttonStyle(.plain)
-                            .position(x: xPos, y: geo.size.height / 2)
-                            .help("\(bm.label) (\(formatTime(bm.time)))")
                         }
                     }
                 }
                 .frame(height: 26)
+
+                Text(formatTime(playerVM.duration))
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor(Color.appTextSecondary(isDark))
+                    .monospacedDigit()
+                    .fixedSize()
             }
             .frame(maxWidth: .infinity)
             
-            // Right: playback speed
-            speedControl
+            // Right: Flag & Playback Speed
+            HStack(spacing: 8) {
+                Button(action: { showBookmarkPopover.toggle() }) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "flag")
+                            .font(.system(size: 10, weight: .medium))
+                        if barWidth >= 700 {
+                            Text("Flag")
+                                .font(.system(size: 11, weight: .medium))
+                                .fixedSize()
+                        }
+                    }
+                    .foregroundColor(.secondary)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 4)
+                    .background(Color.primary.opacity(0.05))
+                    .cornerRadius(AppRadius.sm)
+                }
+                .buttonStyle(.plain)
+                .help("Flag this moment (\(formatTime(playerVM.currentTime)))")
+                .popover(isPresented: $showBookmarkPopover) {
+                    VStack(alignment: .leading, spacing: AppSpacing.sm) {
+                        Text("Flag \(formatTime(playerVM.currentTime))")
+                            .font(.headline)
+                        TextField("Label, e.g. Exam topic", text: $newBookmarkTitle, onCommit: {
+                            addBookmark()
+                        })
+                        .textFieldStyle(.roundedBorder)
+                        .frame(width: 220)
+
+                        HStack {
+                            Spacer()
+                            Button("Cancel") { showBookmarkPopover = false; newBookmarkTitle = "" }
+                                .keyboardShortcut(.cancelAction)
+                            Button("Add Flag") { addBookmark() }
+                                .keyboardShortcut(.defaultAction)
+                                .buttonStyle(.borderedProminent)
+                        }
+                        .controlSize(.small)
+                    }
+                    .padding(AppSpacing.lg)
+                }
+
+                speedControl
+            }
         }
-        .padding(.horizontal, barWidth >= 600 ? 20 : 12)
-        .frame(height: 76)
+        .padding(.horizontal, barWidth >= 600 ? 16 : 10)
+        .frame(height: 54)
         .frame(minWidth: 0, maxWidth: .infinity)
         .background(
             GeometryReader { geo in
@@ -281,24 +337,28 @@ struct AudioPlayerBarView: View {
 
     @ViewBuilder
     private var speedControl: some View {
-        if barWidth >= 720 {
-            HStack(spacing: 4) {
+        if barWidth >= 780 {
+            HStack(spacing: 2) {
                 ForEach(Self.speeds, id: \.self) { speed in
+                    let isSelected = playerVM.playbackSpeed == speed
                     Button(action: { playerVM.setSpeed(speed) }) {
                         Text(Self.speedLabel(speed))
-                            .font(.system(size: 10, weight: .bold))
+                            .font(.system(size: 10.5, weight: isSelected ? .semibold : .regular))
                             .monospacedDigit()
                             .fixedSize()
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 4)
-                            .background(playerVM.playbackSpeed == speed ? primaryAccent.opacity(0.18) : Color.cardBackground(isDark))
-                            .foregroundColor(playerVM.playbackSpeed == speed ? primaryAccent : .secondary)
-                            .cornerRadius(AppRadius.sm)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 3)
+                            .background(isSelected ? (isDark ? Color.white.opacity(0.12) : Color.black.opacity(0.08)) : Color.clear)
+                            .foregroundColor(isSelected ? Color.appText(isDark) : .secondary)
+                            .cornerRadius(AppRadius.xs)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Playback speed \(Self.speedLabel(speed))")
                 }
             }
+            .padding(2)
+            .background(isDark ? Color.white.opacity(0.05) : Color.black.opacity(0.04))
+            .cornerRadius(AppRadius.sm)
         } else {
             Menu {
                 Picker("Speed", selection: Binding(get: { playerVM.playbackSpeed }, set: { playerVM.setSpeed($0) })) {
@@ -307,13 +367,13 @@ struct AudioPlayerBarView: View {
                 .pickerStyle(.inline)
             } label: {
                 Text(Self.speedLabel(playerVM.playbackSpeed))
-                    .font(.system(size: 10, weight: .bold))
+                    .font(.system(size: 10.5, weight: .semibold))
                     .monospacedDigit()
                     .fixedSize()
-                    .foregroundColor(primaryAccent)
+                    .foregroundColor(Color.appText(isDark))
                     .padding(.horizontal, 7)
                     .padding(.vertical, 4)
-                    .background(primaryAccent.opacity(0.18))
+                    .background(Color.primary.opacity(0.06))
                     .cornerRadius(AppRadius.sm)
             }
             .menuStyle(.borderlessButton)

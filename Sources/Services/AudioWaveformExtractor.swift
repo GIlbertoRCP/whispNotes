@@ -7,8 +7,8 @@ class AudioWaveformExtractor {
     private var cache: [URL: [CGFloat]] = [:]
 
     /// Extracts normalized peak values (0.05 to 1.0) across targetSampleCount bins from an audio file.
-    func extractPeaks(from url: URL, targetSampleCount: Int = 44, completion: @escaping ([CGFloat]) -> Void) {
-        if let cached = cache[url] {
+    func extractPeaks(from url: URL, targetSampleCount: Int = 88, completion: @escaping ([CGFloat]) -> Void) {
+        if let cached = cache[url], cached.count == targetSampleCount {
             completion(cached)
             return
         }

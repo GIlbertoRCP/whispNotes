@@ -224,7 +224,7 @@ class NoteExporter {
                     attributed.append(NSAttributedString(string: "\n", attributes: bodyAttrs))
                 }
 
-            case .code(let codeText):
+            case .code(_, let codeText):
                 let codePara = NSMutableParagraphStyle()
                 codePara.firstLineHeadIndent = 16.0
                 codePara.headIndent = 16.0
@@ -925,9 +925,10 @@ class NoteExporter {
                     html += "<p>\(Self.inlineHTML(trimmed))</p>\n"
                 }
 
-            case .code(let code):
+            case .code(let lang, let code):
                 closeList()
-                html += "<pre><code>\(Self.htmlEscape(code))</code></pre>\n"
+                let classAttr = (lang?.isEmpty == false) ? " class=\"language-\(Self.htmlEscape(lang!))\"" : ""
+                html += "<pre><code\(classAttr)>\(Self.htmlEscape(code))</code></pre>\n"
 
             case .callout(let type, let title, let content):
                 closeList()
