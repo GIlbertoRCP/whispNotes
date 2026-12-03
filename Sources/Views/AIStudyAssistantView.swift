@@ -14,8 +14,8 @@ struct AIStudyAssistantView: View {
     let secondaryAccent: Color
     var onInsertSummary: (String) -> Void
     
-    @StateObject private var gemmaDownloader = GemmaModelDownloader.shared
     @StateObject private var gemmaEngine = GemmaLocalEngine.shared
+    @StateObject private var llmProvider = LocalLLMProvider.shared
     
     @State private var flippedCardIds: Set<UUID> = []
     @State private var customPrompt: String = ""
@@ -63,67 +63,18 @@ struct AIStudyAssistantView: View {
                         Image(systemName: "sparkles")
                             .foregroundColor(primaryAccent)
                             .font(.headline)
-                        Text("Gemma 3 AI Assistant")
+                        Text("Study Assistant")
                             .font(.headline)
                             .fontWeight(.bold)
                     }
                     Spacer()
-                    if gemmaDownloader.isDownloaded {
-                        Text("Offline 2B")
-                            .font(.system(size: 10, weight: .bold))
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(primaryAccent.opacity(0.2))
-                            .foregroundColor(primaryAccent)
-                            .cornerRadius(AppRadius.xs)
-                    }
-                }
-                
-                // Model Download Banner if not ready
-                if !gemmaDownloader.isDownloaded {
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack(spacing: 6) {
-                            Image(systemName: "arrow.down.circle.fill")
-                                .foregroundColor(primaryAccent)
-                            Text("Gemma 3 Model Required")
-                                .font(.caption)
-                                .fontWeight(.bold)
-                        }
-                        Text("Download Google's 1.6GB GGUF model for 100% offline local AI summarization and Q&A.")
-                            .font(.caption2)
-                            .foregroundColor(.secondary)
-                        
-                        if gemmaDownloader.isDownloading {
-                            AppLoadingIndicatorView(
-                                title: "Downloading Gemma 3 Model...",
-                                subtitle: gemmaDownloader.statusMessage,
-                                progress: gemmaDownloader.downloadProgress,
-                                accentColor: primaryAccent
-                            )
-                        } else {
-                            Button(action: { gemmaDownloader.startDownload() }) {
-                                HStack(spacing: 4) {
-                                    Image(systemName: "arrow.down.circle")
-                                    Text("Download Model (1.6 GB)")
-                                }
-                                .font(.caption2)
-                                .fontWeight(.bold)
-                                .foregroundColor(Color.onAccent(isDark))
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
-                                .background(primaryAccent)
-                                .cornerRadius(AppRadius.sm)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(12)
-                    .background(primaryAccent.opacity(0.08))
-                    .cornerRadius(AppRadius.lg)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: AppRadius.lg)
-                            .stroke(primaryAccent.opacity(0.25), lineWidth: 1)
-                    )
+                    Text(llmProvider.activeBackendBadge)
+                        .font(.system(size: 10, weight: .bold))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(primaryAccent.opacity(0.18))
+                        .foregroundColor(primaryAccent)
+                        .cornerRadius(AppRadius.xs)
                 }
 
                 // Section: PDF Context & Document AI Analysis (if PDF attached)
@@ -149,7 +100,7 @@ struct AIStudyAssistantView: View {
                                 ProgressView()
                                     .controlSize(.small)
                                     .scaleEffect(0.7)
-                                Text("Analyzing PDF pages with Gemma AI…")
+                                Text("Analyzing PDF pages…")
                                     .font(.caption2)
                                     .foregroundColor(.secondary)
                             }
@@ -308,7 +259,7 @@ struct AIStudyAssistantView: View {
                 // Section 3: Interactive Prompt / Q&A Bar with Document & Presentation Awareness
                 VStack(alignment: .leading, spacing: 8) {
                     let docLabel = note.pptxPath != nil ? "SLIDES & NOTE AWARE" : (note.pdfPath != nil ? "PDF & NOTE AWARE" : "NOTE AWARE")
-                    Text("ASK GEMMA (\(docLabel))")
+                    Text("ASK ASSISTANT (\(docLabel))")
                         .font(.caption2)
                         .fontWeight(.bold)
                         .foregroundColor(.secondary)
@@ -435,6 +386,9 @@ struct AIStudyAssistantView: View {
         .frame(width: 320)
         .task(id: note.id) {
             loadAIData()
+            if llmProvider.selectedMode == .ollama || llmProvider.selectedMode == .auto {
+                await llmProvider.refreshOllamaStatus()
+            }
         }
     }
 

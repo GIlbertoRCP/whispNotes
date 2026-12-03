@@ -13,18 +13,20 @@ public struct ZoomContainerView<Content: View>: View {
     public var body: some View {
         GeometryReader { proxy in
             let scale = CGFloat(zoomManager.scale)
-            let scaledWidth = max(100, proxy.size.width / scale)
-            let scaledHeight = max(100, proxy.size.height / scale)
+            let w = floor(proxy.size.width)
+            let h = floor(proxy.size.height)
+            let scaledWidth = floor(max(100, w / scale))
+            let scaledHeight = floor(max(100, h / scale))
             
             ZStack(alignment: .topLeading) {
                 if abs(scale - 1.0) < 0.001 {
                     content
-                        .frame(width: proxy.size.width, height: proxy.size.height)
+                        .frame(width: w, height: h)
                 } else {
                     content
                         .frame(width: scaledWidth, height: scaledHeight)
                         .scaleEffect(scale, anchor: .topLeading)
-                        .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
+                        .frame(width: w, height: h, alignment: .topLeading)
                         .clipped()
                 }
                 

@@ -10,8 +10,13 @@ struct SidebarView: View {
     let primaryAccent: Color
     let secondaryAccent: Color
     var createNewNote: () -> Void
+    var onOpenCalendar: () -> Void = {}
+    var onOpenGraph: () -> Void = {}
+    var onOpenVaultSearch: () -> Void = {}
+    var onOpenSettings: () -> Void = {}
 
     @State private var selectedTag: String? = nil
+    @State private var isTagsExpanded = false
     @State private var searchText = ""
     @State private var showNewFolderPopover = false
     @State private var newFolderName = ""
@@ -60,132 +65,49 @@ struct SidebarView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // Sidebar Header
+            // Unified 38pt Sidebar Top Bar (clears native macOS traffic lights on the leading edge)
             HStack(spacing: 6) {
-                if let nsImg = NSImage(named: "AppIcon") {
-                    Image(nsImage: nsImg)
-                        .resizable()
-                        .frame(width: 18, height: 18)
-                        .cornerRadius(AppRadius.xs)
-                } else {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: AppRadius.xs)
-                            .fill(
-                                LinearGradient(
-                                    colors: [primaryAccent, primaryAccent.opacity(0.8)],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                            )
-                            .frame(width: 17, height: 17)
-                        Image(systemName: "note.text")
-                            .font(.system(size: 9, weight: .bold))
-                            .foregroundColor(.white)
-                    }
-                }
-                
-                Text("whispNotes")
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundColor(Color.appText(isDark))
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-                
-                Spacer(minLength: 2)
-                
-                if width >= 265 {
-                    // Full button cluster when wide
-                    Button(action: { showNewFolderPopover.toggle() }) {
-                        Image(systemName: "folder.badge.plus")
-                            .font(.system(size: 10, weight: .medium))
-                            .foregroundColor(.secondary)
-                            .frame(width: 20, height: 20)
-                            .background(Color.primary.opacity(0.05))
-                            .cornerRadius(AppRadius.sm)
-                    }
-                    .buttonStyle(.plain)
-                    .obsidianTooltip("New Folder")
+                Spacer(minLength: 0)
 
+                Menu {
+                    Button(action: {
+                        showNewFolderPopover = true
+                    }) {
+                        Label("New Folder…", systemImage: "folder.badge.plus")
+                    }
                     Button(action: importNewPDFNote) {
-                        Image(systemName: "doc.badge.plus")
-                            .font(.system(size: 10, weight: .medium))
-                            .foregroundColor(.secondary)
-                            .frame(width: 20, height: 20)
-                            .background(Color.primary.opacity(0.05))
-                            .cornerRadius(AppRadius.sm)
+                        Label("Import Document (PDF / PPTX)…", systemImage: "doc.badge.plus")
                     }
-                    .buttonStyle(.plain)
-                    .obsidianTooltip("Import Document (PDF / PPTX)")
-
                     Button(action: {
                         NotificationCenter.default.post(name: .openTemplatePicker, object: nil)
                     }) {
-                        Image(systemName: "square.grid.2x2")
-                            .font(.system(size: 10, weight: .medium))
-                            .foregroundColor(.secondary)
-                            .frame(width: 20, height: 20)
-                            .background(Color.primary.opacity(0.05))
-                            .cornerRadius(AppRadius.sm)
+                        Label("New Note from Template…", systemImage: "square.grid.2x2")
                     }
-                    .buttonStyle(.plain)
-                    .obsidianTooltip("New Note from Template", shortcut: "⌘T")
-                } else {
-                    // Compact dropdown menu for secondary actions when sidebar is slim
-                    Menu {
-                        Button(action: {
-                            showNewFolderPopover = true
-                        }) {
-                            Label("New Folder…", systemImage: "folder.badge.plus")
-                        }
-                        Button(action: importNewPDFNote) {
-                            Label("Import Document (PDF / PPTX)…", systemImage: "doc.badge.plus")
-                        }
-                        Button(action: {
-                            NotificationCenter.default.post(name: .openTemplatePicker, object: nil)
-                        }) {
-                            Label("New Note from Template…", systemImage: "square.grid.2x2")
-                        }
-                    } label: {
-                        Image(systemName: "ellipsis")
-                            .font(.system(size: 10, weight: .medium))
-                            .foregroundColor(.secondary)
-                            .frame(width: 20, height: 20)
-                            .background(Color.primary.opacity(0.05))
-                            .cornerRadius(AppRadius.sm)
-                    }
-                    .menuStyle(.borderlessButton)
-                    .menuIndicator(.hidden)
-                    .frame(width: 20, height: 20)
-                    .obsidianTooltip("More Note Actions")
-                }
-
-                // Calendar & Daily Notes Hub Button
-                Button(action: {
-                    NotificationCenter.default.post(name: .openCalendarHub, object: nil)
-                }) {
-                    Image(systemName: "calendar")
-                        .font(.system(size: 10, weight: .medium))
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 11, weight: .medium))
                         .foregroundColor(.secondary)
-                        .frame(width: 20, height: 20)
-                        .background(Color.primary.opacity(0.05))
-                        .cornerRadius(AppRadius.sm)
+                        .frame(width: 24, height: 24)
+                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .obsidianTooltip("Calendar & Daily Journal Hub", shortcut: "⌘⌥C")
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .frame(width: 24, height: 24)
+                .obsidianTooltip("More Note Actions")
 
-                // + New Note Button (always prominent)
-                Button(action: createNewNote) {
-                    Image(systemName: "square.and.pencil")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundColor(primaryAccent)
-                        .frame(width: 20, height: 20)
-                        .background(primaryAccent.opacity(0.12))
-                        .cornerRadius(AppRadius.sm)
-                }
-                .buttonStyle(.plain)
-                .obsidianTooltip("New Note", shortcut: "⌘N")
+                // + New Note Button
+                ToolbarIconButton(
+                    icon: "square.and.pencil",
+                    helpText: "New Note",
+                    shortcut: "⌘N",
+                    isActive: false,
+                    activeColor: primaryAccent,
+                    action: createNewNote
+                )
             }
-            .padding(.horizontal, 8)
-            .frame(height: 28)
+            .padding(.leading, AppSpacing.trafficLightInset)
+            .padding(.trailing, 10)
+            .frame(height: AppSpacing.topBarHeight)
             .background(Color.sidebarBackground(isDark))
             .popover(isPresented: $showNewFolderPopover) {
                 VStack(alignment: .leading, spacing: 8) {
@@ -217,7 +139,7 @@ struct SidebarView: View {
                     .font(.system(size: 11, weight: .medium))
                     .foregroundColor(.secondary)
                 
-                TextField("Search notes", text: $searchText)
+                TextField("Filter notes…", text: $searchText)
                     .textFieldStyle(.plain)
                     .font(.system(size: 12))
                 
@@ -232,73 +154,45 @@ struct SidebarView: View {
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 5)
-            .background(isDark ? Color.white.opacity(0.05) : Color.black.opacity(0.04))
+            .background(isDark ? Color.white.opacity(0.06) : Color.black.opacity(0.05))
             .cornerRadius(AppRadius.sm)
             .overlay(
                 RoundedRectangle(cornerRadius: AppRadius.sm)
                     .stroke(Color.subtleBorder(isDark), lineWidth: 0.5)
             )
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
+            .padding(.horizontal, 10)
+            .padding(.top, 10)
+            .padding(.bottom, selectedTag == nil ? 6 : 4)
 
-            Divider()
-                .background(Color.subtleBorder(isDark))
+            // Active Tag Filter Chip (shown only when a tag filter is active)
+            if let activeTag = selectedTag {
+                HStack(spacing: 6) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "tag.fill")
+                            .font(.system(size: 9))
+                        Text("#\(activeTag)")
+                            .font(.system(size: 11, weight: .semibold))
+                    }
+                    .foregroundColor(primaryAccent)
 
-            // Tags Cloud Selector
-            if !allTagsWithCount.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        HStack(spacing: 4) {
-                            Image(systemName: "tag")
-                                .font(.system(size: 9, weight: .semibold))
-                                .foregroundColor(.secondary)
-                            Text("TAGS")
-                                .font(.system(size: 10, weight: .semibold))
-                                .foregroundColor(.secondary)
-                        }
-                        Spacer()
-                        if selectedTag != nil {
-                            Button("Clear") { selectedTag = nil }
-                                .font(.caption2)
-                                .foregroundColor(primaryAccent)
-                                .buttonStyle(.plain)
-                        }
+                    Spacer()
+
+                    Button(action: {
+                        withAnimation(AppAnimation.micro) { selectedTag = nil }
+                    }) {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 11))
+                            .foregroundColor(.secondary)
                     }
-                    .padding(.horizontal, 14)
-                    
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 5) {
-                            ForEach(allTagsWithCount, id: \.tag) { item in
-                                Button(action: {
-                                    if selectedTag == item.tag {
-                                        selectedTag = nil
-                                    } else {
-                                        selectedTag = item.tag
-                                    }
-                                }) {
-                                    HStack(spacing: 3) {
-                                        Text("#\(item.tag)")
-                                            .font(.system(size: 11, weight: .medium))
-                                        Text("\(item.count)")
-                                            .font(.system(size: 10, weight: .medium, design: .monospaced))
-                                            .foregroundColor(selectedTag == item.tag ? .white.opacity(0.8) : .secondary)
-                                    }
-                                    .padding(.horizontal, 7)
-                                    .padding(.vertical, 3)
-                                    .background(selectedTag == item.tag ? primaryAccent : (isDark ? Color.white.opacity(0.06) : Color.black.opacity(0.04)))
-                                    .foregroundColor(selectedTag == item.tag ? .white : .primary)
-                                    .cornerRadius(AppRadius.sm)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                        .padding(.horizontal, 14)
-                    }
+                    .buttonStyle(.plain)
+                    .help("Clear tag filter")
                 }
-                .padding(.vertical, 6)
-
-                Divider()
-                    .background(Color.subtleBorder(isDark))
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(primaryAccent.opacity(0.12))
+                .cornerRadius(AppRadius.sm)
+                .padding(.horizontal, 10)
+                .padding(.bottom, 6)
             }
 
             // Sidebar accordion files list
@@ -519,6 +413,64 @@ struct SidebarView: View {
                     )
                 }
 
+                // Collapsible Tags Section (scales cleanly with many tags without crowding folders)
+                if !allTagsWithCount.isEmpty {
+                    DisclosureGroup(
+                        isExpanded: $isTagsExpanded,
+                        content: {
+                            ForEach(allTagsWithCount, id: \.tag) { item in
+                                let isTagActive = selectedTag == item.tag
+                                Button(action: {
+                                    withAnimation(AppAnimation.micro) {
+                                        selectedTag = isTagActive ? nil : item.tag
+                                    }
+                                }) {
+                                    HStack(spacing: 6) {
+                                        Image(systemName: "number")
+                                            .font(.system(size: 10, weight: .medium))
+                                            .foregroundColor(isTagActive ? primaryAccent : .secondary)
+                                            .frame(width: 14)
+                                        Text(item.tag)
+                                            .font(.system(size: 12, weight: isTagActive ? .semibold : .regular))
+                                            .foregroundColor(isTagActive ? Color.appText(isDark) : Color.appTextBody(isDark))
+                                            .lineLimit(1)
+                                        Spacer()
+                                        Text("\(item.count)")
+                                            .font(.system(size: 10, weight: .medium, design: .monospaced))
+                                            .foregroundColor(Color.appTextSecondary(isDark))
+                                    }
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 4)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: AppRadius.sm)
+                                            .fill(isTagActive ? Color.sidebarSelection(isDark) : Color.clear)
+                                    )
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .listRowInsets(EdgeInsets(top: 1, leading: 6, bottom: 1, trailing: 6))
+                                .listRowBackground(Color.clear)
+                            }
+                        },
+                        label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "tag")
+                                    .font(.system(size: 11, weight: .medium))
+                                    .foregroundColor(secondaryAccent)
+                                Text("Tags")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundColor(Color.appText(isDark))
+                                Spacer()
+                                Text("\(allTagsWithCount.count)")
+                                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                                    .foregroundColor(Color.appTextSecondary(isDark))
+                            }
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 3)
+                        }
+                    )
+                }
+
                 // Dedicated Trash Folder Bin
                 if !trashNotes.isEmpty {
                     DisclosureGroup(
@@ -612,6 +564,47 @@ struct SidebarView: View {
             }
             .listStyle(.sidebar)
             .scrollContentBackground(.hidden)
+
+            // Quiet Workspace Footer Bar (Global Tools: Search, Calendar, Graph, Settings)
+            HStack(spacing: 4) {
+                ToolbarIconButton(
+                    icon: "doc.text.magnifyingglass",
+                    helpText: "Search Vault",
+                    shortcut: "⇧⌘F",
+                    activeColor: primaryAccent,
+                    action: onOpenVaultSearch
+                )
+                ToolbarIconButton(
+                    icon: "calendar",
+                    helpText: "Calendar & Daily Notes",
+                    shortcut: "⌘⌥C",
+                    activeColor: primaryAccent,
+                    action: onOpenCalendar
+                )
+                ToolbarIconButton(
+                    icon: "circle.hexagonpath",
+                    helpText: "Knowledge Graph",
+                    shortcut: "⌘G",
+                    activeColor: secondaryAccent,
+                    action: onOpenGraph
+                )
+                Spacer()
+                ToolbarIconButton(
+                    icon: "gearshape",
+                    helpText: "Settings",
+                    shortcut: "⌘,",
+                    activeColor: primaryAccent,
+                    action: onOpenSettings
+                )
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 34)
+            .overlay(
+                Rectangle()
+                    .frame(height: 1)
+                    .foregroundColor(Color.subtleBorder(isDark)),
+                alignment: .top
+            )
         }
         .background(Color.sidebarBackground(isDark))
         .popover(isPresented: Binding(
@@ -760,6 +753,7 @@ struct SidebarView: View {
             selectedNoteId = notes.first?.id
         }
         NotesDataManager.shared.saveNotesImmediately(notes)
+        NotesDataManager.shared.cleanupOrphanedAttachments(keeping: notes)
         NotesDataManager.shared.registerStructuralUndo(actionName: "Empty Trash", previousState: previous)
     }
 
@@ -884,27 +878,7 @@ struct SidebarNoteRowView: View {
     
     @AppStorage("colorTheme") private var colorTheme = "Classic Minimal"
     @State private var isHovered: Bool = false
-    
-    private var isLightAccent: Bool {
-        Color.onAccent(isDark, themeName: colorTheme) != .white
-    }
-    
-    private var selectedTitleColor: Color {
-        isLightAccent ? Color(red: 15/255, green: 23/255, blue: 42/255) : .white
-    }
-    
-    private var selectedSecondaryColor: Color {
-        isLightAccent ? Color(red: 71/255, green: 85/255, blue: 105/255) : Color.white.opacity(0.85)
-    }
-    
-    private var selectedExcerptColor: Color {
-        isLightAccent ? Color(red: 51/255, green: 65/255, blue: 85/255) : Color.white.opacity(0.9)
-    }
-    
-    private var selectedIconColor: Color {
-        isLightAccent ? Color(red: 15/255, green: 23/255, blue: 42/255) : .white
-    }
-    
+
     private var titleText: String {
         note.title.isEmpty ? "Untitled Note" : note.title
     }
@@ -949,23 +923,23 @@ struct SidebarNoteRowView: View {
                     if isPinned {
                         Image(systemName: "pin.fill")
                             .font(.system(size: 10))
-                            .foregroundColor(isSelected ? selectedIconColor : primaryAccent)
+                            .foregroundColor(primaryAccent)
                     } else if note.pptxPath != nil {
                         Image(systemName: "sparkles.tv")
                             .font(.system(size: 11))
-                            .foregroundColor(isSelected ? selectedIconColor : primaryAccent)
+                            .foregroundColor(isSelected ? primaryAccent : secondaryAccent)
                     } else if note.pdfPath != nil {
                         Image(systemName: "doc.richtext.fill")
                             .font(.system(size: 11))
-                            .foregroundColor(isSelected ? selectedIconColor : SemanticColor.pdfBadge)
+                            .foregroundColor(isSelected ? primaryAccent : SemanticColor.pdfBadge)
                     } else if note.audioPath != nil {
                         Image(systemName: "waveform")
                             .font(.system(size: 11))
-                            .foregroundColor(isSelected ? selectedIconColor : SemanticColor.audioBadge)
+                            .foregroundColor(isSelected ? primaryAccent : Color.appTextSecondary(isDark))
                     } else {
                         Image(systemName: "doc.text")
                             .font(.system(size: 11))
-                            .foregroundColor(isSelected ? selectedIconColor : Color.appTextSecondary(isDark))
+                            .foregroundColor(isSelected ? Color.appText(isDark) : Color.appTextSecondary(isDark))
                     }
                 }
                 .frame(width: 14)
@@ -974,50 +948,50 @@ struct SidebarNoteRowView: View {
                 // Note Metadata & Excerpt
                 VStack(alignment: .leading, spacing: 3) {
                     Text(titleText)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(isSelected ? selectedTitleColor : Color.appText(isDark))
+                        .font(.system(size: 12.5, weight: isSelected ? .semibold : .medium))
+                        .foregroundColor(Color.appText(isDark))
                         .lineLimit(1)
                         .truncationMode(.tail)
 
                     // Date + 1-line clean markdown excerpt, like Notes and Mail
-                    HStack(spacing: AppSpacing.sm) {
+                    HStack(spacing: 6) {
                         Text(compactDate)
                             .font(.system(size: 11, weight: .medium))
                             .monospacedDigit()
-                            .foregroundColor(isSelected ? selectedSecondaryColor : Color.appTextSecondary(isDark))
+                            .foregroundColor(Color.appTextSecondary(isDark))
                             .fixedSize()
                         Text(excerptText)
                             .font(.system(size: 11, weight: .regular))
-                            .foregroundColor(isSelected ? selectedExcerptColor : Color.appTextMuted(isDark))
+                            .foregroundColor(Color.appTextMuted(isDark).opacity(isSelected ? 0.92 : 0.78))
                             .lineLimit(1)
                             .truncationMode(.tail)
                     }
                     
-                    // Badges (PDF, Slides, Folder)
+                    // Subtle Attachment & Pinned Metadata
                     if note.pdfPath != nil || note.pptxPath != nil || isPinned {
-                        HStack(spacing: 4) {
+                        HStack(spacing: 5) {
                             if note.pptxPath != nil {
                                 Text("SLIDES")
-                                    .font(.system(size: 10, weight: .bold))
+                                    .font(.system(size: 9.5, weight: .semibold))
                                     .padding(.horizontal, 4)
                                     .padding(.vertical, 1)
-                                    .background(isSelected ? (isLightAccent ? Color.black.opacity(0.12) : Color.white.opacity(0.25)) : primaryAccent.opacity(0.15))
-                                    .foregroundColor(isSelected ? (isLightAccent ? Color(red: 15/255, green: 23/255, blue: 42/255) : .white) : primaryAccent)
+                                    .background(primaryAccent.opacity(0.14))
+                                    .foregroundColor(primaryAccent)
                                     .cornerRadius(AppRadius.xs)
                             } else if note.pdfPath != nil {
                                 Text("PDF")
-                                    .font(.system(size: 10, weight: .bold))
+                                    .font(.system(size: 9.5, weight: .semibold))
                                     .padding(.horizontal, 4)
                                     .padding(.vertical, 1)
-                                    .background(isSelected ? (isLightAccent ? Color.black.opacity(0.12) : Color.white.opacity(0.25)) : SemanticColor.pdfSurface)
-                                    .foregroundColor(isSelected ? (isLightAccent ? Color(red: 15/255, green: 23/255, blue: 42/255) : .white) : SemanticColor.pdfBadge)
+                                    .background(SemanticColor.pdfSurface)
+                                    .foregroundColor(SemanticColor.pdfBadge)
                                     .cornerRadius(AppRadius.xs)
                             }
                             
                             if isPinned {
                                 Text(note.folder)
                                     .font(.system(size: 10, weight: .medium))
-                                    .foregroundColor(isSelected ? selectedSecondaryColor : secondaryAccent)
+                                    .foregroundColor(Color.appTextSecondary(isDark))
                             }
                         }
                         .padding(.top, 1)
@@ -1025,16 +999,28 @@ struct SidebarNoteRowView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
             .background(
                 RoundedRectangle(cornerRadius: AppRadius.sm)
                     .fill(
                         isSelected
-                            ? primaryAccent
-                            : (isHovered ? (isDark ? Color.white.opacity(0.06) : Color.black.opacity(0.05)) : Color.clear)
+                            ? Color.sidebarSelection(isDark, themeName: colorTheme)
+                            : (isHovered ? (isDark ? Color.white.opacity(0.05) : Color.black.opacity(0.04)) : Color.clear)
                     )
             )
+            .overlay(
+                RoundedRectangle(cornerRadius: AppRadius.sm)
+                    .stroke(isSelected ? Color.sidebarSelectionBorder(isDark, themeName: colorTheme) : Color.clear, lineWidth: 0.75)
+            )
+            .overlay(alignment: .leading) {
+                if isSelected {
+                    Capsule()
+                        .fill(primaryAccent)
+                        .frame(width: 2.5, height: 18)
+                        .padding(.leading, 2)
+                }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -1053,51 +1039,39 @@ struct SidebarTrashNoteRowView: View {
     @AppStorage("colorTheme") private var colorTheme = "Classic Minimal"
     @State private var isHovered: Bool = false
     
-    private var isLightAccent: Bool {
-        Color.onAccent(isDark, themeName: colorTheme) != .white
-    }
-    
-    private var selectedTitleColor: Color {
-        isLightAccent ? Color(red: 15/255, green: 23/255, blue: 42/255) : .white
-    }
-    
-    private var selectedSecondaryColor: Color {
-        isLightAccent ? Color(red: 71/255, green: 85/255, blue: 105/255) : Color.white.opacity(0.85)
-    }
-    
-    private var selectedIconColor: Color {
-        isLightAccent ? Color(red: 15/255, green: 23/255, blue: 42/255) : .white
-    }
-    
     var body: some View {
         Button(action: onSelect) {
             HStack(spacing: 8) {
                 Image(systemName: "trash")
                     .font(.caption)
-                    .foregroundColor(isSelected ? selectedIconColor : Color.appTextSecondary(isDark))
+                    .foregroundColor(isSelected ? primaryAccent : Color.appTextSecondary(isDark))
                 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(note.title.isEmpty ? "Untitled Note" : note.title)
-                        .font(.system(size: 13, weight: isSelected ? .bold : .medium))
-                        .foregroundColor(isSelected ? selectedTitleColor : Color.appTextMuted(isDark))
+                        .font(.system(size: 12.5, weight: isSelected ? .semibold : .medium))
+                        .foregroundColor(isSelected ? Color.appText(isDark) : Color.appTextMuted(isDark))
                         .lineLimit(1)
                     
                     Text("From: \(note.originalFolder ?? "General")")
                         .font(.system(size: 10, weight: .medium))
-                        .foregroundColor(isSelected ? selectedSecondaryColor : Color.appTextSecondary(isDark))
+                        .foregroundColor(Color.appTextSecondary(isDark))
                 }
                 
                 Spacer()
             }
-            .padding(.horizontal, 8)
+            .padding(.horizontal, 10)
             .padding(.vertical, 6)
             .background(
                 RoundedRectangle(cornerRadius: AppRadius.sm)
                     .fill(
                         isSelected
-                            ? primaryAccent
-                            : (isHovered ? (isDark ? Color.white.opacity(0.06) : Color.black.opacity(0.05)) : Color.clear)
+                            ? Color.sidebarSelection(isDark, themeName: colorTheme)
+                            : (isHovered ? (isDark ? Color.white.opacity(0.05) : Color.black.opacity(0.04)) : Color.clear)
                     )
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: AppRadius.sm)
+                    .stroke(isSelected ? Color.sidebarSelectionBorder(isDark, themeName: colorTheme) : Color.clear, lineWidth: 0.75)
             )
             .contentShape(Rectangle())
         }

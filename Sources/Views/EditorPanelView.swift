@@ -22,7 +22,6 @@ struct EditorPanelView: View {
     @AppStorage("enableOrgTableAlign") private var enableOrgTableAlign = true
     @AppStorage("enableOrgTaskCycle") private var enableOrgTaskCycle = true
     @AppStorage("enableTypewriterScroll") private var enableTypewriterScroll = false
-    @AppStorage("enableAIAutoTagging") private var enableAIAutoTagging = false
     
     @ObservedObject private var vimController = VimController.shared
     @ObservedObject private var emacsController = EmacsController.shared
@@ -31,12 +30,15 @@ struct EditorPanelView: View {
     
     @State private var localContent: String = ""
     @State private var saveTimer: Timer? = nil
-    /// The user's choice, remembered across launches.
-    @AppStorage("showBacklinksDrawer") private var showBacklinks = true
+    /// The user's choice, remembered across launches (collapsed by default for a cleaner canvas).
+    @AppStorage("showBacklinksDrawer") private var showBacklinks = false
+    /// Controls visibility of the inline Markdown formatting bar in Edit/Split modes.
+    @AppStorage("showFormatBar") private var showFormatBar = true
     /// True while the panel is too short for the expanded drawer; it reopens on its own when there's room.
     @State private var backlinksAutoCollapsed = false
     private static let backlinksMinPanelHeight: CGFloat = 560
     @State private var showTOCDrawer = false
+    @State private var previewScrollTargetId: String? = nil
 
     private var selectedFontDesign: Font.Design {
         switch editorFontDesign {
@@ -93,12 +95,10 @@ struct EditorPanelView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // Streamlined Markdown Formatting & Document Stats Bar (Hidden in Zen Focus Mode)
-            if !isFocusMode {
+            // Streamlined Markdown Formatting & Document Stats Bar (Only in Edit/Split when enabled, hidden in Preview/PDF/Slides & Focus Mode)
+            if !isFocusMode && showFormatBar && (editMode == .edit || editMode == .split) {
                 HStack(spacing: 6) {
-                    if editMode == .edit || editMode == .split {
-                        formattingButtons
-                    }
+                    formattingButtons
 
                     Spacer(minLength: 4)
 
@@ -122,18 +122,45 @@ struct EditorPanelView: View {
                         .buttonStyle(.plain)
                         .obsidianTooltip("Outline")
                         .popover(isPresented: $showTOCDrawer) {
-                            VStack(alignment: .leading, spacing: AppSpacing.sm) {
+                            VStack(alignment: .leading, spacing: 6) {
                                 Text("Outline")
-                                    .font(.headline)
-                                ForEach(Array(headingOutline.enumerated()), id: \.offset) { _, heading in
-                                    let level = heading.prefix(while: { $0 == "#" }).count
-                                    Text(heading.drop(while: { $0 == "#" }).trimmingCharacters(in: .whitespaces))
-                                        .font(.system(size: 12, weight: level <= 1 ? .semibold : .regular))
-                                        .padding(.leading, CGFloat(max(0, level - 1)) * 12)
+                                    .font(.system(size: 12, weight: .bold))
+                                    .foregroundColor(Color.appText(isDark))
+                                    .padding(.horizontal, 6)
+                                    .padding(.bottom, 2)
+
+                                ScrollView {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        ForEach(Array(headingOutline.enumerated()), id: \.offset) { idx, heading in
+                                            let level = heading.prefix(while: { $0 == "#" }).count
+                                            let title = heading.drop(while: { $0 == "#" }).trimmingCharacters(in: .whitespaces)
+                                            let occurrence = headingOutline.prefix(idx).filter { $0.trimmingCharacters(in: .whitespacesAndNewlines) == heading.trimmingCharacters(in: .whitespacesAndNewlines) }.count
+                                            Button(action: {
+                                                showTOCDrawer = false
+                                                jumpToHeading(heading, occurrence: occurrence, outlineIndex: idx)
+                                            }) {
+                                                HStack(spacing: 6) {
+                                                    Text(title.isEmpty ? heading : title)
+                                                        .font(.system(size: 12, weight: level <= 1 ? .semibold : .regular))
+                                                        .foregroundColor(level <= 2 ? Color.appText(isDark) : Color.appTextMuted(isDark))
+                                                        .lineLimit(1)
+                                                        .truncationMode(.tail)
+                                                    Spacer(minLength: 4)
+                                                }
+                                                .padding(.leading, CGFloat(max(0, level - 1)) * 12 + 6)
+                                                .padding(.trailing, 6)
+                                                .padding(.vertical, 4)
+                                                .macHoverRow(isDark: isDark)
+                                                .contentShape(Rectangle())
+                                            }
+                                            .buttonStyle(.plain)
+                                        }
+                                    }
                                 }
+                                .frame(maxHeight: 300)
                             }
                             .padding(AppSpacing.md)
-                            .frame(minWidth: 200, alignment: .leading)
+                            .frame(minWidth: 230, maxWidth: 300, alignment: .leading)
                         }
                     }
 
@@ -178,11 +205,12 @@ struct EditorPanelView: View {
                     }
                 )
                 .padding(.horizontal, 12)
-                .padding(.vertical, 5)
-                .background(Color.sidebarBackground(isDark))
+                .padding(.vertical, 3)
+                .background(Color.panelBackground(isDark))
 
-                Divider()
-                    .background(Color.subtleBorder(isDark))
+                Rectangle()
+                    .fill(Color.subtleBorder(isDark))
+                    .frame(height: 1)
             }
             
             // Editor Body View (Single Edit, Split View, Full Preview, Native PDF Viewer, or Native PPTX Slide Viewer)
@@ -230,6 +258,8 @@ struct EditorPanelView: View {
                             fontSize: CGFloat(editorFontSize),
                             fontDesign: selectedFontDesign,
                             isDark: isDark,
+                            primaryAccent: primaryAccent,
+                            secondaryAccent: secondaryAccent,
                             enableVimMode: enableVimMode,
                             enableEmacsMode: enableEmacsMode,
                             enableOrgTableAlign: enableOrgTableAlign,
@@ -282,9 +312,9 @@ struct EditorPanelView: View {
             } else if editMode == .split {
                 VStack(spacing: 0) {
                     GeometryReader { splitGeo in
-                        let totalWidth = splitGeo.size.width
+                        let totalWidth = floor(splitGeo.size.width)
                         let minPanelWidth: CGFloat = 240
-                        let effectiveLeftWidth = max(minPanelWidth, min(totalWidth - minPanelWidth - 6, totalWidth * CGFloat(splitRatio)))
+                        let effectiveLeftWidth = floor(max(minPanelWidth, min(totalWidth - minPanelWidth - 6, totalWidth * CGFloat(splitRatio))))
                         let effectiveRightWidth = max(0, totalWidth - effectiveLeftWidth - 6)
 
                         if totalWidth < Self.sideBySideSplitMinWidth {
@@ -356,155 +386,172 @@ struct EditorPanelView: View {
             } else {
                 HStack(spacing: 0) {
                     Spacer()
-                    ScrollView {
-                        VStack(alignment: .leading) {
-                            MarkdownRendererView(
-                                markdown: localContent.replacingOccurrences(of: "\\n", with: "\n"),
-                                notes: $notes,
-                                selectedNoteId: $selectedNoteId,
-                                playerVM: playerVM,
-                                isDark: isDark,
-                                primaryAccent: primaryAccent,
-                                secondaryAccent: secondaryAccent
-                            )
-                            .frame(maxWidth: readingWidth, alignment: .leading)
+                    ScrollViewReader { scrollProxy in
+                        ScrollView {
+                            VStack(alignment: .leading) {
+                                MarkdownRendererView(
+                                    markdown: localContent.replacingOccurrences(of: "\\n", with: "\n"),
+                                    notes: $notes,
+                                    selectedNoteId: $selectedNoteId,
+                                    playerVM: playerVM,
+                                    isDark: isDark,
+                                    primaryAccent: primaryAccent,
+                                    secondaryAccent: secondaryAccent
+                                )
+                                .frame(maxWidth: readingWidth, alignment: .leading)
+                            }
+                            .padding(isFocusMode ? 36 : 32)
                         }
-                        .padding(isFocusMode ? 36 : 32)
+                        .onChange(of: previewScrollTargetId) { _, targetId in
+                            guard let targetId else { return }
+                            withAnimation(AppAnimation.panel) {
+                                scrollProxy.scrollTo(targetId, anchor: .top)
+                            }
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                                previewScrollTargetId = nil
+                            }
+                        }
                     }
                     Spacer()
                 }
                 .background(Color.panelBackground(isDark))
             }
 
-            // Collapsible Obsidian-Style Backlinks Drawer (Hidden in Zen Focus Mode)
+            // Docked Collapsible Connections Bar (Hidden in Zen Focus Mode)
             if !isFocusMode && (!incomingBacklinks.isEmpty || !unlinkedMentions.isEmpty || !outgoingWikiLinks.isEmpty) {
-                VStack(alignment: .leading, spacing: 10) {
-                    Button(action: {
-                        withAnimation(AppAnimation.panel) {
-                            if backlinksAutoCollapsed {
-                                // Collapsed only for space: open it without changing the saved preference.
-                                backlinksAutoCollapsed = false
-                                showBacklinks = true
-                            } else {
-                                showBacklinks.toggle()
+                VStack(alignment: .leading, spacing: 0) {
+                    Rectangle()
+                        .fill(Color.subtleBorder(isDark))
+                        .frame(height: 1)
+
+                    VStack(alignment: .leading, spacing: 10) {
+                        Button(action: {
+                            withAnimation(AppAnimation.panel) {
+                                if backlinksAutoCollapsed {
+                                    // Collapsed only for space: open it without changing the saved preference.
+                                    backlinksAutoCollapsed = false
+                                    showBacklinks = true
+                                } else {
+                                    showBacklinks.toggle()
+                                }
                             }
-                        }
-                    }) {
-                        HStack(spacing: AppSpacing.sm) {
-                            Image(systemName: "network")
-                                .foregroundColor(secondaryAccent)
-                            Text("Connections")
-                                .font(.caption)
-                                .fontWeight(.bold)
-                            if !backlinksExpanded {
-                                Text(connectionsSummary)
-                                    .font(.caption)
+                        }) {
+                            HStack(spacing: AppSpacing.sm) {
+                                Image(systemName: "network")
+                                    .font(.system(size: 11, weight: .medium))
+                                    .foregroundColor(secondaryAccent)
+                                Text("Connections")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundColor(Color.appText(isDark))
+                                if !backlinksExpanded {
+                                    Text("·  \(connectionsSummary)")
+                                        .font(.system(size: 11))
+                                        .foregroundColor(Color.appTextSecondary(isDark))
+                                        .lineLimit(1)
+                                }
+                                Spacer()
+                                Image(systemName: backlinksExpanded ? "chevron.down" : "chevron.up")
+                                    .font(.system(size: 10, weight: .semibold))
                                     .foregroundColor(.secondary)
-                                    .lineLimit(1)
                             }
-                            Spacer()
-                            Image(systemName: backlinksExpanded ? "chevron.down" : "chevron.up")
-                                .font(.caption2)
-                                .foregroundColor(.secondary)
+                            .contentShape(Rectangle())
                         }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .help(backlinksExpanded ? "Hide connections" : "Show connections")
+                        .buttonStyle(.plain)
+                        .help(backlinksExpanded ? "Hide connections" : "Show connections")
 
-                    if backlinksExpanded {
-                        HStack(alignment: .top, spacing: 20) {
-                            if !incomingBacklinks.isEmpty {
-                                VStack(alignment: .leading, spacing: 6) {
-                                    Text("LINKED REFERENCES (\(incomingBacklinks.count))")
-                                        .font(.system(size: 10, weight: .bold))
-                                        .foregroundColor(.secondary)
-                                    
-                                    ForEach(incomingBacklinks) { backlinkNote in
-                                        Button(action: { selectedNoteId = backlinkNote.id }) {
-                                            HStack(spacing: 4) {
-                                                Image(systemName: "link")
-                                                    .font(.system(size: 9))
-                                                Text(backlinkNote.title)
-                                                    .font(.caption)
-                                                    .fontWeight(.semibold)
-                                            }
-                                            .padding(.horizontal, 8)
-                                            .padding(.vertical, 4)
-                                            .background(secondaryAccent.opacity(0.15))
-                                            .foregroundColor(secondaryAccent)
-                                            .cornerRadius(AppRadius.sm)
-                                        }
-                                        .buttonStyle(.plain)
-                                    }
-                                }
-                            }
-
-                            if !unlinkedMentions.isEmpty {
-                                VStack(alignment: .leading, spacing: 6) {
-                                    Text("UNLINKED MENTIONS (\(unlinkedMentions.count))")
-                                        .font(.system(size: 10, weight: .bold))
-                                        .foregroundColor(.secondary)
-                                    
-                                    ForEach(unlinkedMentions) { unlinkedNote in
-                                        HStack(spacing: 6) {
-                                            Button(action: { selectedNoteId = unlinkedNote.id }) {
-                                                Text(unlinkedNote.title)
-                                                    .font(.caption)
-                                                    .fontWeight(.medium)
-                                                    .foregroundColor(.primary)
+                        if backlinksExpanded {
+                            HStack(alignment: .top, spacing: 20) {
+                                if !incomingBacklinks.isEmpty {
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        Text("LINKED REFERENCES (\(incomingBacklinks.count))")
+                                            .font(.system(size: 10, weight: .bold))
+                                            .foregroundColor(.secondary)
+                                        
+                                        ForEach(incomingBacklinks) { backlinkNote in
+                                            Button(action: { selectedNoteId = backlinkNote.id }) {
+                                                HStack(spacing: 4) {
+                                                    Image(systemName: "link")
+                                                        .font(.system(size: 9))
+                                                    Text(backlinkNote.title)
+                                                        .font(.caption)
+                                                        .fontWeight(.semibold)
+                                                }
+                                                .padding(.horizontal, 8)
+                                                .padding(.vertical, 4)
+                                                .background(secondaryAccent.opacity(0.14))
+                                                .foregroundColor(secondaryAccent)
+                                                .cornerRadius(AppRadius.sm)
                                             }
                                             .buttonStyle(.plain)
-                                            
-                                            Button(action: { linkUnlinkedMention(in: unlinkedNote) }) {
-                                                Text("+ Link")
-                                                    .font(.system(size: 10, weight: .bold))
-                                                    .padding(.horizontal, 5)
-                                                    .padding(.vertical, 2)
-                                                    .background(primaryAccent.opacity(0.18))
-                                                    .foregroundColor(primaryAccent)
-                                                    .cornerRadius(AppRadius.xs)
+                                        }
+                                    }
+                                }
+
+                                if !unlinkedMentions.isEmpty {
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        Text("UNLINKED MENTIONS (\(unlinkedMentions.count))")
+                                            .font(.system(size: 10, weight: .bold))
+                                            .foregroundColor(.secondary)
+                                        
+                                        ForEach(unlinkedMentions) { unlinkedNote in
+                                            HStack(spacing: 6) {
+                                                Button(action: { selectedNoteId = unlinkedNote.id }) {
+                                                    Text(unlinkedNote.title)
+                                                        .font(.caption)
+                                                        .fontWeight(.medium)
+                                                        .foregroundColor(.primary)
+                                                }
+                                                .buttonStyle(.plain)
+                                                
+                                                Button(action: { linkUnlinkedMention(in: unlinkedNote) }) {
+                                                    Text("+ Link")
+                                                        .font(.system(size: 10, weight: .bold))
+                                                        .padding(.horizontal, 5)
+                                                        .padding(.vertical, 2)
+                                                        .background(primaryAccent.opacity(0.16))
+                                                        .foregroundColor(primaryAccent)
+                                                        .cornerRadius(AppRadius.xs)
+                                                }
+                                                .buttonStyle(.plain)
+                                                .help("Convert text mention in '\(unlinkedNote.title)' into [[link]]")
+                                            }
+                                        }
+                                    }
+                                }
+                                
+                                if !outgoingWikiLinks.isEmpty {
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        Text("OUTGOING LINKS (\(outgoingWikiLinks.count))")
+                                            .font(.system(size: 10, weight: .bold))
+                                            .foregroundColor(.secondary)
+                                        
+                                        ForEach(outgoingWikiLinks, id: \.self) { linkTitle in
+                                            Button(action: { openOrCreateWikiLinkNote(linkTitle) }) {
+                                                HStack(spacing: 4) {
+                                                    Image(systemName: "arrow.up.right.square")
+                                                        .font(.system(size: 9))
+                                                    Text(linkTitle)
+                                                        .font(.caption)
+                                                        .fontWeight(.semibold)
+                                                }
+                                                .padding(.horizontal, 8)
+                                                .padding(.vertical, 4)
+                                                .background(primaryAccent.opacity(0.14))
+                                                .foregroundColor(primaryAccent)
+                                                .cornerRadius(AppRadius.sm)
                                             }
                                             .buttonStyle(.plain)
-                                            .help("Convert text mention in '\(unlinkedNote.title)' into [[link]]")
                                         }
                                     }
                                 }
                             }
-                            
-                            if !outgoingWikiLinks.isEmpty {
-                                VStack(alignment: .leading, spacing: 6) {
-                                    Text("OUTGOING LINKS (\(outgoingWikiLinks.count))")
-                                        .font(.system(size: 10, weight: .bold))
-                                        .foregroundColor(.secondary)
-                                    
-                                    ForEach(outgoingWikiLinks, id: \.self) { linkTitle in
-                                        Button(action: { openOrCreateWikiLinkNote(linkTitle) }) {
-                                            HStack(spacing: 4) {
-                                                Image(systemName: "arrow.up.right.square")
-                                                    .font(.system(size: 9))
-                                                Text(linkTitle)
-                                                    .font(.caption)
-                                                    .fontWeight(.semibold)
-                                            }
-                                            .padding(.horizontal, 8)
-                                            .padding(.vertical, 4)
-                                            .background(primaryAccent.opacity(0.15))
-                                            .foregroundColor(primaryAccent)
-                                            .cornerRadius(AppRadius.sm)
-                                        }
-                                        .buttonStyle(.plain)
-                                    }
-                                }
-                            }
+                            .padding(.top, 2)
                         }
                     }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, backlinksExpanded ? 10 : 7)
                 }
-                .padding(12)
-                .background(Color.sidebarBackground(isDark))
-                .cornerRadius(AppRadius.md)
-                .padding(.horizontal, 16)
-                .padding(.bottom, 12)
+                .background(Color.panelBackground(isDark))
             }
         }
         .overlay(alignment: .bottomLeading) {
@@ -783,6 +830,8 @@ struct EditorPanelView: View {
             fontSize: CGFloat(editorFontSize),
             fontDesign: selectedFontDesign,
             isDark: isDark,
+            primaryAccent: primaryAccent,
+            secondaryAccent: secondaryAccent,
             enableVimMode: enableVimMode,
             enableEmacsMode: enableEmacsMode,
             enableOrgTableAlign: enableOrgTableAlign,
@@ -806,20 +855,31 @@ struct EditorPanelView: View {
     }
 
     private var splitPreview: some View {
-        ScrollView {
-            VStack(alignment: .leading) {
-                MarkdownRendererView(
-                    markdown: localContent.replacingOccurrences(of: "\\n", with: "\n"),
-                    notes: $notes,
-                    selectedNoteId: $selectedNoteId,
-                    playerVM: playerVM,
-                    isDark: isDark,
-                    primaryAccent: primaryAccent,
-                    secondaryAccent: secondaryAccent
-                )
-                .frame(maxWidth: .infinity, alignment: .leading)
+        ScrollViewReader { scrollProxy in
+            ScrollView {
+                VStack(alignment: .leading) {
+                    MarkdownRendererView(
+                        markdown: localContent.replacingOccurrences(of: "\\n", with: "\n"),
+                        notes: $notes,
+                        selectedNoteId: $selectedNoteId,
+                        playerVM: playerVM,
+                        isDark: isDark,
+                        primaryAccent: primaryAccent,
+                        secondaryAccent: secondaryAccent
+                    )
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(AppSpacing.lg)
             }
-            .padding(AppSpacing.lg)
+            .onChange(of: previewScrollTargetId) { _, targetId in
+                guard let targetId else { return }
+                withAnimation(AppAnimation.panel) {
+                    scrollProxy.scrollTo(targetId, anchor: .top)
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                    previewScrollTargetId = nil
+                }
+            }
         }
         .background(Color.panelBackground(isDark))
     }
@@ -835,15 +895,17 @@ struct EditorPanelView: View {
     /// In priority order: the first ones stay visible longest as the bar narrows.
     private var formatActions: [FormatAction] {
         [
-            FormatAction(id: "bold", icon: "bold", help: "Bold", shortcut: "⌘B") { insertMarkdown("**", "**") },
-            FormatAction(id: "italic", icon: "italic", help: "Italic", shortcut: "⌘I") { insertMarkdown("*", "*") },
-            FormatAction(id: "check", icon: "checklist", help: "Checklist item") { insertMarkdown("\n- [ ] ", "") },
-            FormatAction(id: "bullet", icon: "list.bullet", help: "Bulleted list") { insertMarkdown("\n* ", "") },
-            FormatAction(id: "link", icon: "link", help: "Link to note ([[Title]])") { insertMarkdown("[[", "]]") },
-            FormatAction(id: "heading", icon: "number", help: "Heading") { insertMarkdown("\n# ", "") },
-            FormatAction(id: "quote", icon: "quote.opening", help: "Quote") { insertMarkdown("\n> ", "") },
-            FormatAction(id: "code", icon: "chevron.left.forwardslash.chevron.right", help: "Inline code") { insertMarkdown("`", "`") },
-            FormatAction(id: "table", icon: "tablecells", help: "Insert table") { insertMarkdown("\n| Header 1 | Header 2 |\n| --- | --- |\n| Item 1 | Item 2 |\n", "") },
+            FormatAction(id: "bold", icon: "bold", help: "Bold", shortcut: "⌘B") { applyInlineFormat("**", "**", placeholder: "bold") },
+            FormatAction(id: "italic", icon: "italic", help: "Italic", shortcut: "⌘I") { applyInlineFormat("*", "*", placeholder: "italic") },
+            FormatAction(id: "check", icon: "checklist", help: "Checklist item") { applyLinePrefix("- [ ] ") },
+            FormatAction(id: "bullet", icon: "list.bullet", help: "Bulleted list") { applyLinePrefix("- ") },
+            FormatAction(id: "link", icon: "link", help: "Link to note ([[Title]])") { applyInlineFormat("[[", "]]", placeholder: "Note Title") },
+            FormatAction(id: "heading", icon: "number", help: "Heading") { applyLinePrefix("## ") },
+            FormatAction(id: "quote", icon: "quote.opening", help: "Quote") { applyLinePrefix("> ") },
+            FormatAction(id: "code", icon: "chevron.left.forwardslash.chevron.right", help: "Inline code") { applyInlineFormat("`", "`", placeholder: "code") },
+            FormatAction(id: "table", icon: "tablecells", help: "Insert table") {
+                insertSnippet("\n| Header 1 | Header 2 |\n| --- | --- |\n| Item 1 | Item 2 |\n")
+            },
             FormatAction(id: "image", icon: "photo.badge.plus", help: "Paste image from clipboard", shortcut: "⇧⌘V") { pasteImageFromClipboard() },
             FormatAction(id: "format", icon: "wand.and.stars", help: "Clean up formatting", shortcut: "⌥⌘F") { smartFormatCurrentNote() },
         ]
@@ -911,8 +973,11 @@ struct EditorPanelView: View {
 
     private func pasteImageFromClipboard() {
         if let res = NotesDataManager.shared.saveClipboardImage(for: note.id) {
-            localContent += "\n\n" + res.markdown + "\n"
-            handleAutoSave(localContent)
+            let tag = "\n\n" + res.markdown + "\n"
+            if !EditorBridge.shared.insertAtCursor(tag) {
+                localContent += tag
+                handleAutoSave(localContent)
+            }
             withAnimation {
                 showImagePastedToast = true
             }
@@ -1087,13 +1152,34 @@ struct EditorPanelView: View {
         }
     }
 
-    private func insertMarkdown(_ prefix: String, _ suffix: String) {
-        localContent += "\(prefix)text\(suffix)"
-        docStats = calculateDocumentStats(localContent)
-        cachedHeadingOutline = localContent.components(separatedBy: "\n").filter { $0.hasPrefix("#") }
-        let clean = localContent.replacingOccurrences(of: "\\n", with: "\n")
-        note.content = clean
-        NotesDataManager.shared.saveNotes(notes)
+    private func applyInlineFormat(_ prefix: String, _ suffix: String, placeholder: String) {
+        if !EditorBridge.shared.wrapSelection(prefix: prefix, suffix: suffix, placeholder: placeholder) {
+            localContent += "\(prefix)\(placeholder)\(suffix)"
+            handleAutoSave(localContent)
+        }
+    }
+
+    private func applyLinePrefix(_ prefix: String) {
+        if !EditorBridge.shared.toggleLinePrefix(prefix) {
+            localContent += "\n\(prefix)"
+            handleAutoSave(localContent)
+        }
+    }
+
+    private func insertSnippet(_ snippet: String) {
+        if !EditorBridge.shared.insertAtCursor(snippet) {
+            localContent += snippet
+            handleAutoSave(localContent)
+        }
+    }
+
+    private func jumpToHeading(_ heading: String, occurrence: Int, outlineIndex: Int) {
+        if editMode == .edit || editMode == .split {
+            EditorBridge.shared.scrollToHeading(heading, occurrence: occurrence)
+        }
+        if editMode == .split || editMode == .preview {
+            previewScrollTargetId = MarkdownRendererView.headingAnchorId(for: heading, occurrence: occurrence)
+        }
     }
 
     private func openOrCreateWikiLinkNote(_ targetTitle: String) {
@@ -1192,6 +1278,8 @@ struct MacMarkdownEditorView: NSViewRepresentable {
     let fontSize: CGFloat
     let fontDesign: Font.Design
     let isDark: Bool
+    var primaryAccent: Color = .accentColor
+    var secondaryAccent: Color = .secondary
     var enableVimMode: Bool = false
     var enableEmacsMode: Bool = false
     var enableOrgTableAlign: Bool = true
@@ -1205,6 +1293,7 @@ struct MacMarkdownEditorView: NSViewRepresentable {
     class Coordinator: NSObject, NSTextViewDelegate {
         var parent: MacMarkdownEditorView
         var isUpdating = false
+        var lastHighlightSignature: String = ""
 
         init(_ parent: MacMarkdownEditorView) {
             self.parent = parent
@@ -1217,6 +1306,7 @@ struct MacMarkdownEditorView: NSViewRepresentable {
                 parent.text = newText
                 parent.onTextChanged?(newText)
             }
+            parent.applySyntaxHighlighting(to: textView, coordinator: self, force: true)
             if parent.enableVimMode {
                 VimController.shared.updateCursorPosition(in: textView)
             }
@@ -1659,8 +1749,9 @@ struct MacMarkdownEditorView: NSViewRepresentable {
         textView.onEmacsAction = onEmacsAction
         textView.onImagePasted = onImagePasted
         
-        applyFontAndColors(to: textView)
         textView.string = text
+        applySyntaxHighlighting(to: textView, coordinator: context.coordinator, force: true)
+        EditorBridge.shared.activeTextView = textView
 
         scrollView.documentView = textView
         return scrollView
@@ -1669,6 +1760,7 @@ struct MacMarkdownEditorView: NSViewRepresentable {
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         guard let textView = scrollView.documentView as? CustomNSTextView else { return }
         context.coordinator.parent = self
+        EditorBridge.shared.activeTextView = textView
         textView.noteId = noteId
         textView.enableVimMode = enableVimMode
         textView.enableEmacsMode = enableEmacsMode
@@ -1679,19 +1771,29 @@ struct MacMarkdownEditorView: NSViewRepresentable {
         textView.onEmacsAction = onEmacsAction
         textView.onImagePasted = onImagePasted
 
+        var textDidReplace = false
         if textView.string != text {
             context.coordinator.isUpdating = true
             let selectedRange = textView.selectedRange()
             textView.string = text
-            if selectedRange.location + selectedRange.length <= text.count {
+            let utf16Len = (text as NSString).length
+            if selectedRange.location != NSNotFound && NSMaxRange(selectedRange) <= utf16Len {
                 textView.setSelectedRange(selectedRange)
             }
             context.coordinator.isUpdating = false
+            textDidReplace = true
         }
-        applyFontAndColors(to: textView)
+        applySyntaxHighlighting(to: textView, coordinator: context.coordinator, force: textDidReplace)
     }
 
-    private func applyFontAndColors(to textView: NSTextView) {
+    private func applySyntaxHighlighting(to textView: NSTextView, coordinator: Coordinator, force: Bool) {
+        let activeThemeName = UserDefaults.standard.string(forKey: "colorTheme") ?? AppColorTheme.editorial.rawValue
+        let signature = "\(fontSize)_\(fontDesign)_\(isDark)_\(activeThemeName)_\(noteId.uuidString)"
+        if !force && coordinator.lastHighlightSignature == signature {
+            return
+        }
+        coordinator.lastHighlightSignature = signature
+
         let nsFont: NSFont
         switch fontDesign {
         case .serif:
@@ -1702,14 +1804,15 @@ struct MacMarkdownEditorView: NSViewRepresentable {
             nsFont = NSFont.systemFont(ofSize: fontSize, weight: .regular)
         }
         textView.font = nsFont
-        
-        let paragraphStyle = NSMutableParagraphStyle()
-        paragraphStyle.lineSpacing = 6.0
-        paragraphStyle.paragraphSpacing = 10.0
-        textView.defaultParagraphStyle = paragraphStyle
-        
-        textView.textColor = isDark ? NSColor(red: 232/255, green: 238/255, blue: 246/255, alpha: 1.0) : NSColor(red: 15/255, green: 23/255, blue: 42/255, alpha: 1.0)
-        textView.insertionPointColor = isDark ? NSColor(red: 241/255, green: 245/255, blue: 249/255, alpha: 1.0) : NSColor(red: 15/255, green: 23/255, blue: 42/255, alpha: 1.0)
+
+        MarkdownSyntaxHighlighter.highlight(
+            textView: textView,
+            baseFont: nsFont,
+            fontDesign: fontDesign,
+            isDark: isDark,
+            primaryAccent: primaryAccent,
+            secondaryAccent: secondaryAccent
+        )
     }
 }
 

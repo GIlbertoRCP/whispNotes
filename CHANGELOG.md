@@ -5,6 +5,34 @@ All notable changes to **WhispNotes** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semanticsver.org/spec/v2.0.0.html).
 
+## [1.8.0] - 2026-12-02
+
+### Added
+- **4 Signature Full-Atmosphere Themes**: *Editorial*, *Studio*, *Botanical*, and *Nocturne* (Dark & Light) — each with its own surface hierarchy, ink typography ramp, editor caret, dimmed Markdown syntax markers, and code block highlighting theme, previewed in a 2×2 showcase grid in Settings.
+- **Live Markdown Syntax Highlighting**: Real-time `NSTextStorage` styling for headings, bold/italic/strikethrough, wiki-links, hashtags, checklists, blockquotes, and code spans without mutating text or breaking `⌘Z` Undo.
+- **Multi-Tier Local AI Study Assistant**: Native **Apple Intelligence (`FoundationModels` on macOS 26+)** streaming, optional **Local Ollama** (`127.0.0.1:11434`) model auto-discovery & streaming, and instant built-in **On-Device NLP** fallback.
+- **Dual-Engine Offline Transcription**: Automatic 45-second audio chunking for full-length recordings in Apple Speech Recognition, plus optional local `whisper.cpp` (`whisper-cli`) JSON execution with configurable language and speaker templates.
+- **Upgraded Command Palette (`⌘K`)**: Auto-focused search across notes, transcripts, and built-in workspace Quick Actions (`>`).
+- **Interactive Outline**: Clicking any heading in the Outline popover smoothly jumps the editor and scrolls the preview directly to that section.
+- **Vault Safety & Hygiene**: Synchronous save-flush on app quit (`willTerminate`), automatic orphaned attachment cleanup on Empty Trash / quit, and a **Reveal in Finder** button in Settings › Vault.
+
+### Changed
+- **Unified Native macOS Chrome**: Collapsed 3 stacked top bars into a single 38pt transparent titlebar integrated with macOS traffic lights, an auto-hiding Safari-style tab bar (shown only with 2+ open tabs), a quiet sidebar workspace footer, and a docked Connections bar collapsed by default.
+- **Refined Sidebar & Audio Bar**: Replaced inverted solid-accent sidebar selection with subtle translucent tint + accent indicator, moved Tags into a collapsible list section, and slimmed the audio player to 54pt with an 88-bar waveform and hover-scrub timestamp tooltip.
+- **Obsidian-Style Knowledge Graph**: Switched colliding horizontal node pills to degree-sized circular nodes with subtle halos and readable floating labels.
+- **Preview Upgrade**: Added `.textSelection(.enabled)`, `editorFontDesign` font-family matching, precompiled regexes, `LazyVStack`, and syntax-highlighted `CodeBlockView` with language badges and horizontal scroll.
+- **Cursor-Aware Formatting & Quotes**: Formatting toolbar buttons, image paste, transcript quotes, and AI inserts now act at the active cursor/selection with full native Undo support.
+
+### Fixed
+- **Native Retina HiDPI Rendering**: Added `NSHighResolutionCapable = true` to `Info.plist` and removed the duplicate `__info_plist` linker section in `Package.swift` that caused macOS to fall back to 1× low-resolution mode.
+- **Speech Transcriber Multi-Callback Bug**: Guarded `SFSpeechRecognizer` completion to fire once on final results instead of overwriting notes on every partial update.
+- **Undo/Redo Conflict**: `⌘Z` / `⇧⌘Z` now prioritize the focused `NSTextView`'s text undo stack before falling back to structural vault undo.
+- **Microphone Permission UX**: Denied/restricted microphone access now presents a clear alert with a one-click link to System Settings › Privacy & Security › Microphone.
+- Removed unwired Settings controls, hardcoded fake audio output entries, and unused `GemmaModelDownloader` / `AudioDeviceManager` code.
+- **Knowledge Graph Label Collisions**: The layout now collides each node's full footprint (circle plus the label underneath), and labels shrink gently when zoomed out, so labels no longer overlap each other or neighbouring nodes.
+
+---
+
 ## [1.7.0] - 2026-11-05
 
 ### Added
