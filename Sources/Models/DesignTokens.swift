@@ -29,6 +29,10 @@ public enum AppSpacing {
     public static let lg: CGFloat = 16
     /// 24pt - Modal margins, empty state spacing, major section divides
     public static let xl: CGFloat = 24
+    /// 38pt - Unified top chrome / titlebar height across sidebar and editor
+    public static let topBarHeight: CGFloat = 38
+    /// 76pt - Leading inset to clear native macOS traffic-light buttons
+    public static let trafficLightInset: CGFloat = 76
 }
 
 /// Standardized typography scale tokens for optimal legibility and visual hierarchy.
@@ -63,16 +67,20 @@ public enum ReadingTypography {
     /// The size AppTypography.body is designed at; the user's setting scales relative to it.
     public static let baseSize: CGFloat = 14
 
-    public static func body(_ scale: CGFloat) -> Font { .system(size: 14 * scale) }
-    public static func callout(_ scale: CGFloat) -> Font { .system(size: 13 * scale) }
-    public static func h1(_ scale: CGFloat) -> Font { .system(size: 22 * scale, weight: .bold) }
-    public static func h2(_ scale: CGFloat) -> Font { .system(size: 17 * scale, weight: .semibold) }
-    public static func h3(_ scale: CGFloat) -> Font { .system(size: 15 * scale, weight: .semibold) }
-    public static func h4(_ scale: CGFloat) -> Font { .system(size: 13 * scale, weight: .semibold) }
+    public static func body(_ scale: CGFloat, design: Font.Design = .default) -> Font { .system(size: 14 * scale, design: design) }
+    public static func callout(_ scale: CGFloat, design: Font.Design = .default) -> Font { .system(size: 13 * scale, design: design) }
+    public static func h1(_ scale: CGFloat, design: Font.Design = .default) -> Font { .system(size: 22 * scale, weight: .bold, design: design) }
+    public static func h2(_ scale: CGFloat, design: Font.Design = .default) -> Font { .system(size: 17 * scale, weight: .semibold, design: design) }
+    public static func h3(_ scale: CGFloat, design: Font.Design = .default) -> Font { .system(size: 15 * scale, weight: .semibold, design: design) }
+    public static func h4(_ scale: CGFloat, design: Font.Design = .default) -> Font { .system(size: 13 * scale, weight: .semibold, design: design) }
 }
 
 private struct ReadingScaleKey: EnvironmentKey {
     static let defaultValue: CGFloat = 1
+}
+
+private struct ReadingDesignKey: EnvironmentKey {
+    static let defaultValue: Font.Design = .default
 }
 
 extension EnvironmentValues {
@@ -80,6 +88,12 @@ extension EnvironmentValues {
     public var readingScale: CGFloat {
         get { self[ReadingScaleKey.self] }
         set { self[ReadingScaleKey.self] = newValue }
+    }
+
+    /// Selected editor font design propagated into Markdown preview for visual consistency.
+    public var readingDesign: Font.Design {
+        get { self[ReadingDesignKey.self] }
+        set { self[ReadingDesignKey.self] = newValue }
     }
 }
 

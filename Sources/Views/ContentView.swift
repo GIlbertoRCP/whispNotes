@@ -15,50 +15,52 @@ struct ResizableDivider: View {
     @State private var isDragging = false
 
     var body: some View {
-        ZStack {
-            Rectangle()
-                .fill(isDragging || isHovering ? primaryColor.opacity(0.85) : Color.subtleBorder(isDark))
-                .frame(width: 1)
-        }
-        .frame(width: 9)
-        .contentShape(Rectangle())
-        .onHover { hovering in
-            isHovering = hovering
-            if !isDragging {
-                if hovering {
-                    NSCursor.resizeLeftRight.push()
-                } else {
-                    NSCursor.pop()
-                }
-            }
-        }
-        .gesture(
-            DragGesture(minimumDistance: 1, coordinateSpace: .global)
-                .onChanged { value in
-                    if startLocationX == nil {
-                        startLocationX = value.startLocation.x
-                        startWidth = width
-                        isDragging = true
-                    }
-                    if let startX = startLocationX, let initialW = startWidth {
-                        let delta = isLeading ? Double(value.location.x - startX) : Double(startX - value.location.x)
-                        let newW = min(max(initialW + delta, minWidth), maxWidth)
-                        if width != newW {
-                            width = newW
+        Rectangle()
+            .fill(isDragging || isHovering ? primaryColor.opacity(0.75) : Color.subtleBorder(isDark))
+            .frame(width: 1)
+            .overlay(
+                Color.clear
+                    .frame(width: 9)
+                    .contentShape(Rectangle())
+                    .onHover { hovering in
+                        isHovering = hovering
+                        if !isDragging {
+                            if hovering {
+                                NSCursor.resizeLeftRight.push()
+                            } else {
+                                NSCursor.pop()
+                            }
                         }
                     }
-                }
-                .onEnded { _ in
-                    startLocationX = nil
-                    startWidth = nil
-                    if isDragging {
-                        isDragging = false
-                        if !isHovering {
-                            NSCursor.pop()
-                        }
-                    }
-                }
-        )
+                    .gesture(
+                        DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                            .onChanged { value in
+                                if startLocationX == nil {
+                                    startLocationX = value.startLocation.x
+                                    startWidth = width
+                                    isDragging = true
+                                }
+                                if let startX = startLocationX, let initialW = startWidth {
+                                    let delta = isLeading ? Double(value.location.x - startX) : Double(startX - value.location.x)
+                                    let newW = min(max(initialW + delta, minWidth), maxWidth)
+                                    if width != newW {
+                                        width = newW
+                                    }
+                                }
+                            }
+                            .onEnded { _ in
+                                startLocationX = nil
+                                startWidth = nil
+                                if isDragging {
+                                    isDragging = false
+                                    if !isHovering {
+                                        NSCursor.pop()
+                                    }
+                                }
+                            }
+                    )
+            )
+            .zIndex(10)
     }
 }
 
@@ -73,8 +75,8 @@ struct ContentView: View {
     @Binding var isSettingsOpen: Bool
     @Binding var isGraphViewOpen: Bool
     
-    @AppStorage("sidebarWidth") private var sidebarWidth: Double = 220.0
-    @AppStorage("rightPanelWidth") private var rightPanelWidth: Double = 380.0
+    @AppStorage("sidebarWidth") private var sidebarWidth: Double = 248.0
+    @AppStorage("rightPanelWidth") private var rightPanelWidth: Double = 360.0
     @AppStorage("isDarkMode") private var isDarkMode: Bool = true
     @AppStorage("colorTheme") private var colorTheme: String = "Classic Minimal"
     @StateObject private var updater = GitHubReleaseUpdater.shared
@@ -106,10 +108,10 @@ struct ContentView: View {
 
     // MARK: Responsive layout
     // Widths in points *after* GUI zoom (ZoomContainerView hands us the scaled size).
-    private static let dividerWidth: CGFloat = 9
+    private static let dividerWidth: CGFloat = 1
     private static let minEditorWidth: CGFloat = 420
     private static let minTranscriptWidth: CGFloat = 260
-    private static let minSidebarWidth: CGFloat = 190
+    private static let minSidebarWidth: CGFloat = 210
     /// Below this the sidebar closes itself so the note keeps a usable column.
     private static let sidebarCollapseWidth: CGFloat = 700
 
@@ -121,13 +123,13 @@ struct ContentView: View {
     }
 
     private func panelLayout(for width: CGFloat, sidebarShown: Bool) -> PanelLayout {
-        let sidebar = sidebarShown ? min(CGFloat(sidebarWidth), max(Self.minSidebarWidth, width * 0.3)) : 0
-        let middle = width - sidebar - (sidebarShown ? Self.dividerWidth : 0)
+        let sidebar = sidebarShown ? floor(min(CGFloat(sidebarWidth), max(Self.minSidebarWidth, width * 0.3))) : 0
+        let middle = floor(width - sidebar - (sidebarShown ? Self.dividerWidth : 0))
         let roomForTranscript = middle - Self.minEditorWidth - Self.dividerWidth
         let inline = roomForTranscript >= Self.minTranscriptWidth
-        let transcript = inline
+        let transcript = floor(inline
             ? min(CGFloat(rightPanelWidth), roomForTranscript)
-            : min(CGFloat(rightPanelWidth), max(Self.minTranscriptWidth, middle * 0.85))
+            : min(CGFloat(rightPanelWidth), max(Self.minTranscriptWidth, middle * 0.85)))
         return PanelLayout(sidebar: sidebar, transcript: transcript, transcriptInline: inline)
     }
 
@@ -184,6 +186,7 @@ struct ContentView: View {
                     .onChange(of: geo.size.width) { _, newWidth in adaptPanels(to: newWidth) }
             }
             .background(Color.appBackground(isDarkMode))
+            .background(NativeWindowConfigurator())
             .preferredColorScheme(isDarkMode ? .dark : .light)
         )
     }
@@ -201,12 +204,16 @@ struct ContentView: View {
                     isDark: isDarkMode,
                     primaryAccent: primaryAccent,
                     secondaryAccent: secondaryAccent,
-                    createNewNote: createNewNote
+                    createNewNote: createNewNote,
+                    onOpenCalendar: { isCalendarOpen = true },
+                    onOpenGraph: { isGraphViewOpen = true },
+                    onOpenVaultSearch: { isVaultSearchOpen = true },
+                    onOpenSettings: { isSettingsOpen = true }
                 )
                 .frame(width: layout.sidebar)
                 .transition(.move(edge: .leading))
                 
-                ResizableDivider(width: $sidebarWidth, minWidth: Double(Self.minSidebarWidth), maxWidth: 450, isLeading: true, isDark: isDarkMode, primaryColor: primaryAccent)
+                ResizableDivider(width: $sidebarWidth, minWidth: Double(Self.minSidebarWidth), maxWidth: 420, isLeading: true, isDark: isDarkMode, primaryColor: primaryAccent)
             }
             
             // Middle Main Editor Panel
@@ -224,17 +231,6 @@ struct ContentView: View {
                         .transition(.move(edge: .top).combined(with: .opacity))
                     }
                 } else {
-                    // Multi-Tab Bar
-                    NoteTabBarView(
-                        tabManager: tabManager,
-                        notes: $notes,
-                        isSidebarOpen: isSidebarOpen,
-                        isDark: isDarkMode,
-                        primaryAccent: primaryAccent,
-                        secondaryAccent: secondaryAccent,
-                        onNewTab: createNewNote
-                    )
-
                     HeaderToolbarView(
                         isSidebarOpen: $isSidebarOpen,
                         isRightPanelOpen: $isRightPanelOpen,
@@ -251,6 +247,20 @@ struct ContentView: View {
                         recorderVM: recorderVM,
                         playerVM: playerVM
                     )
+
+                    // Conditional Multi-Tab Bar (only shown when 2+ tabs are open, like Safari/Terminal)
+                    if tabManager.openTabIds.count > 1 {
+                        NoteTabBarView(
+                            tabManager: tabManager,
+                            notes: $notes,
+                            isSidebarOpen: isSidebarOpen,
+                            isDark: isDarkMode,
+                            primaryAccent: primaryAccent,
+                            secondaryAccent: secondaryAccent,
+                            onNewTab: createNewNote
+                        )
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                    }
                 }
                 
                 if let noteBinding = selectedNote {
@@ -377,7 +387,16 @@ struct ContentView: View {
                 selectedNoteId: $selectedNoteId,
                 isOpen: $isCommandPaletteOpen,
                 isDark: isDarkMode,
-                primaryAccent: primaryAccent
+                primaryAccent: primaryAccent,
+                onNewNote: createNewNote,
+                onToggleDarkMode: { isDarkMode.toggle() },
+                onOpenSettings: { isSettingsOpen = true },
+                onOpenGraph: { isGraphViewOpen = true },
+                onOpenCalendar: { isCalendarOpen = true },
+                onOpenVaultSearch: { isVaultSearchOpen = true },
+                onToggleFocusMode: {
+                    withAnimation(AppAnimation.panel) { isFocusMode.toggle() }
+                }
             )
         }
         .sheet(isPresented: $isSettingsOpen) {
@@ -430,6 +449,16 @@ struct ContentView: View {
                     secondaryAccent: secondaryAccent
                 )
             }
+        }
+        .alert("Microphone Access Required", isPresented: $recorderVM.showMicrophonePermissionAlert) {
+            Button("Open System Settings") {
+                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") {
+                    NSWorkspace.shared.open(url)
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("WhispNotes needs microphone permission to record audio notes. Enable it in System Settings › Privacy & Security › Microphone.")
         }
         .overlay(alignment: .bottom) {
             EmacsMinibufferView(
@@ -486,8 +515,8 @@ struct ContentView: View {
             }
         }
         .onAppear {
-            if sidebarWidth > 260 {
-                sidebarWidth = 220.0
+            if sidebarWidth < Double(Self.minSidebarWidth) {
+                sidebarWidth = 248.0
             }
             NotesDataManager.shared.undoManager = undoManager
             if let id = selectedNoteId ?? notes.first?.id {
@@ -671,9 +700,10 @@ struct ZenFocusTopBarView: View {
                 .help("Exit Focus Mode (⇧⌘D)")
             }
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 7)
-        .background(Color.sidebarBackground(isDark).opacity(0.85))
+        .padding(.leading, AppSpacing.trafficLightInset)
+        .padding(.trailing, 16)
+        .frame(height: AppSpacing.topBarHeight)
+        .background(Color.panelBackground(isDark))
         .overlay(
             Rectangle()
                 .fill(Color.subtleBorder(isDark))

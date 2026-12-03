@@ -225,7 +225,7 @@ struct TranscriptPanelView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help("Add as a quote at the end of the note")
+                .help("Insert quote at cursor")
             }
 
             Text(seg.text)
@@ -270,10 +270,12 @@ struct TranscriptPanelView: View {
         let timestampStr = formatTime(start)
         let secondsStr = String(format: "%.1f", start)
         let quote = "\n> \"\(text)\" [\(timestampStr)](play://\(secondsStr))\n"
-        note.content += quote
-        if let idx = notes.firstIndex(where: { $0.id == note.id }) {
-            notes[idx] = note
-            NotesDataManager.shared.saveNotes(notes)
+        if !EditorBridge.shared.insertAtCursor(quote) {
+            note.content += quote
+            if let idx = notes.firstIndex(where: { $0.id == note.id }) {
+                notes[idx] = note
+                NotesDataManager.shared.saveNotes(notes)
+            }
         }
     }
 }
