@@ -1,11 +1,12 @@
 # Swift Package Manager & Xcode Build Artifacts
 .build/
 build/
+DerivedData/
 Packages/
 .swiftpm/
 xcuserdata/
+*.xcuserstate
 *.xcodeproj/
-!WhispNotes.xcodeproj
 *.xcworkspace
 
 # macOS System Files
@@ -18,6 +19,8 @@ xcuserdata/
 # Release & Packaging Output
 *.dmg
 *.zip
+*.icns
+*.iconset/
 
 # Temporary Audio & Model Downloads
 *.wav

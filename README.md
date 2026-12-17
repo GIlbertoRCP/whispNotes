@@ -16,20 +16,20 @@
 3. Drag **`WhispNotes.app`** into your **`Applications`** folder.
 4. Launch **WhispNotes** directly from Applications or Spotlight (`⌘Space`)!
 
-> **Zero terminal setup required.** Models for offline transcription and Gemma 3 AI assistant features can be downloaded on-demand directly inside the app's **Settings** modal with a single click.
+> **Zero terminal setup required.** Built-in Apple Speech transcription and On-Device NLP work out of the box; optional `whisper.cpp` GGML models can be managed in **Settings**, and Apple Intelligence (macOS 26+) or a local Ollama runtime are detected automatically.
 
 ---
 
 ## Interface Preview
 
 ### Main Interface: Split Editor, Time-Synced Transcript & Audio Player
-![WhispNotes Main Interface](assets/main_interface.png)
+![WhispNotes Main Interface](assets/main_interface.webp)
 
 ### Spotlight Command Palette (⌘K)
-![WhispNotes Command Palette](assets/command_palette.png)
+![WhispNotes Command Palette](assets/command_palette.webp)
 
 ### Interactive Knowledge Graph Canvas (⌘G)
-![WhispNotes Knowledge Graph](assets/knowledge_graph.png)
+![WhispNotes Knowledge Graph](assets/knowledge_graph.webp)
 
 ---
 
@@ -107,11 +107,11 @@ swift test
 To compile, code-sign, and package the application into a standalone macOS `.app` bundle and compressed `.dmg` disk image:
 
 ```bash
-./scripts/build_app.sh 1.8.0
+./scripts/build_app.sh
 ```
 
-This script generates:
-- `build/WhispNotes.app` (signed macOS application bundle with custom app icon)
+This script compiles the release binary, generates `AppIcon.icns` from `assets/AppIcon-1024.png`, code-signs the bundle, and outputs:
+- `build/WhispNotes.app` (signed macOS application bundle)
 - `build/WhispNotes-1.8.0.dmg` (installer image with Applications drag-and-drop link)
 
 ---
@@ -121,7 +121,7 @@ This script generates:
 - `Package.swift`: SPM package manifest specifying macOS targets, dependencies, and test targets.
 - `Sources/App/`: Main application lifecycle, window management, and menu commands (`WhispNotesApp.swift`).
 - `Sources/Models/`: Data structures for Notes, Transcripts, Themes, Models, Export configurations, and Graph Canvas nodes.
-- `Sources/Services/`: Data persistence (`NotesDataManager`), Audio discovery & recording, Whisper transcription, SmartPasteEngine, ZoomManager, and Gemma 3 local AI engine.
+- `Sources/Services/`: Data persistence (`NotesDataManager`), speech transcription (`LocalSpeechTranscriber`), local AI providers (`LocalLLMProvider`, `GemmaLocalEngine`), editor bridge & Markdown highlighter, Smart Paste, PPTX parsing, and zoom management.
 - `Sources/ViewModels/`: Reactive audio recorder & player view models.
 - `Sources/Views/`: Modular SwiftUI components (Sidebar, Split Editor, Audio Player Bar, Graph Canvas, Command Palette, PPTX / PDF Viewer, AI Study Assistant, Settings).
 - `Tests/swift-whispnotesTests/`: Automated unit test suite covering Note serialization, Smart Paste heuristics, Exporter, and Wiki-Link parsing.

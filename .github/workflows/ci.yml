@@ -21,8 +21,5 @@ jobs:
       - name: Run Unit Tests
         run: swift test
 
-      - name: Build Release Binary
-        run: swift build -c release
-
-      - name: Test Packaging Script
-        run: ./scripts/build_app.sh 1.1.0
+      - name: Build Release & Verify Packaging Script
+        run: ./scripts/build_app.sh

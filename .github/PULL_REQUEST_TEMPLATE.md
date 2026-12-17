@@ -14,7 +14,7 @@ Please describe the tests that you ran to verify your changes.
 
 - [ ] Unit Tests (`swift test`)
 - [ ] Release Build (`swift build -c release`)
-- [ ] Application Bundle DMG Build (`./scripts/build_app.sh 1.0.0`)
+- [ ] Application Bundle DMG Build (`./scripts/build_app.sh`)
 - [ ] Manual UX Verification on macOS
 
 ## Checklist:

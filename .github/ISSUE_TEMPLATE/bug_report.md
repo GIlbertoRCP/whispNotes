@@ -20,9 +20,9 @@ Steps to reproduce the behavior:
 A clear and concise description of what you expected to happen.
 
 **Environment Information**:
- - macOS Version: [e.g. 14.4]
+ - macOS Version: [e.g. 15.0]
  - Architecture: [Apple Silicon / Intel]
- - WhispNotes Version: [e.g. 1.1.0]
+ - WhispNotes Version: [e.g. 1.8.0]
 
 **Additional Context**
 Add any other context, log outputs, or screenshots about the problem here.
