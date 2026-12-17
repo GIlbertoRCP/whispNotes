@@ -64,4 +64,35 @@ final class NotesDataManagerTests: XCTestCase {
         let resolved = manager.resolveAttachmentURL(dummyName)
         XCTAssertNil(resolved)
     }
+
+    func testCleanupOrphanedAttachments() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("whisp_orphan_test_\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let keptAudio = tempDir.appendingPathComponent("kept_audio.wav")
+        let keptImage = tempDir.appendingPathComponent("kept_image.png")
+        let orphanFile = tempDir.appendingPathComponent("orphan_old.pdf")
+
+        try Data("a".utf8).write(to: keptAudio)
+        try Data("i".utf8).write(to: keptImage)
+        try Data("o".utf8).write(to: orphanFile)
+
+        let note = NoteItem(
+            title: "Active Note",
+            folder: "General",
+            content: "Here is an image ![img](attachment:kept_image.png)",
+            timestamp: Date(),
+            audioPath: "kept_audio.wav",
+            transcript: [],
+            isStandalone: false
+        )
+
+        let removed = NotesDataManager.shared.cleanupOrphanedAttachments(keeping: [note], in: tempDir)
+        XCTAssertEqual(removed, 1)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: keptAudio.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: keptImage.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: orphanFile.path))
+    }
 }

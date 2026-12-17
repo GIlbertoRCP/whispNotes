@@ -61,22 +61,72 @@ public func calculateWordAndCharCount(_ text: String) -> (words: Int, chars: Int
     return (stats.words, stats.characters)
 }
 
-// MARK: - Code Block Card Component
+// MARK: - Precompiled Regex Cache (avoids recompiling NSRegularExpression on every line/render)
+private enum MarkdownRegex {
+    static let lineTokens = try! NSRegularExpression(pattern: "\\[\\[(.*?)\\]\\]|\\[(.*?)\\]\\(play://([0-9.]+)\\)|#([a-zA-Z0-9_]+)|\\$([^$\\n]+)\\$")
+    static let stdImage = try! NSRegularExpression(pattern: "^!\\[(.*?)\\]\\((.*?)\\)$")
+    static let obsImage = try! NSRegularExpression(pattern: "^!\\[\\[(.*?)(?:\\|.*)?\\]\\]$")
+    static let calloutHeader = try! NSRegularExpression(pattern: "^>\\s*\\[!(.*?)\\]\\s*(.*)$")
+    static let checklist = try! NSRegularExpression(pattern: "^([ \\t]*)([-*+]) \\[( |x|X)\\] (.*)$")
+    static let checklistChecked = try! NSRegularExpression(pattern: "^[ \\t]*[-*+] \\[[xX]\\]")
+    static let bullet = try! NSRegularExpression(pattern: "^([ \\t]*)([-*+]) (.*)$")
+    static let numbered = try! NSRegularExpression(pattern: "^([ \\t]*)(\\d+)\\. (.*)$")
+
+    // Code syntax highlighting regexes
+    static let codeComment = try! NSRegularExpression(pattern: #"(#[^\n]*|//[^\n]*|/\*[\s\S]*?\*/)"#)
+    static let codeString = try! NSRegularExpression(pattern: #"("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')"#)
+    static let codeNumber = try! NSRegularExpression(pattern: #"\b\d+(?:\.\d+)?\b"#)
+    static let codeKeyword = try! NSRegularExpression(pattern: #"\b(func|var|let|struct|class|enum|protocol|extension|import|return|if|else|guard|switch|case|default|for|while|in|try|catch|throw|throws|async|await|public|private|internal|static|final|override|init|self|super|nil|true|false|def|from|as|with|yield|lambda|None|True|False|const|function|export|interface|type|new|this|null|undefined|SELECT|FROM|WHERE|JOIN|INSERT|UPDATE|DELETE)\b"#)
+}
+
+// MARK: - Code Block Card Component (Language Badge + Syntax Highlighting + Horizontal Scroll)
 struct CodeBlockView: View {
+    let language: String?
     let code: String
     let isDark: Bool
     @State private var copied = false
+
+    private var languageLabel: String {
+        let trimmed = (language ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? "CODE" : trimmed.uppercased()
+    }
+
+    private var highlightedCode: AttributedString {
+        let theme = ThemeColors.activeDefinition(isDark: isDark)
+        var attr = AttributedString(code)
+        attr.foregroundColor = theme.codeText
+
+        let nsCode = code as NSString
+        let fullRange = NSRange(location: 0, length: nsCode.length)
+        guard fullRange.length > 0 && fullRange.length < 40_000 else { return attr }
+
+        func apply(_ regex: NSRegularExpression, color: Color) {
+            for match in regex.matches(in: code, range: fullRange) {
+                if let swiftRange = Range(match.range, in: code),
+                   let attrRange = Range(swiftRange, in: attr) {
+                    attr[attrRange].foregroundColor = color
+                }
+            }
+        }
+
+        apply(MarkdownRegex.codeKeyword, color: theme.codeKeyword)
+        apply(MarkdownRegex.codeNumber, color: theme.codeNumber)
+        apply(MarkdownRegex.codeString, color: theme.codeString)
+        apply(MarkdownRegex.codeComment, color: theme.codeComment)
+
+        return attr
+    }
     
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack {
-                HStack(spacing: 4) {
+                HStack(spacing: 5) {
                     Image(systemName: "chevron.left.forwardslash.chevron.right")
                         .font(.system(size: 9, weight: .semibold))
-                    Text("CODE")
-                        .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                    Text(languageLabel)
+                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
                 }
-                .foregroundColor(.secondary.opacity(0.8))
+                .foregroundColor(.secondary.opacity(0.85))
                 
                 Spacer()
                 
@@ -98,21 +148,25 @@ struct CodeBlockView: View {
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
                     .background(isDark ? Color.white.opacity(0.06) : Color.black.opacity(0.04))
-                    .cornerRadius(4)
+                    .cornerRadius(AppRadius.xs)
                 }
                 .buttonStyle(.plain)
             }
             
-            Text(code)
-                .font(.system(.caption, design: .monospaced))
-                .foregroundColor(isDark ? Color(red: 226/255, green: 232/255, blue: 240/255) : Color(red: 15/255, green: 23/255, blue: 42/255))
-                .frame(maxWidth: .infinity, alignment: .leading)
+            ScrollView(.horizontal, showsIndicators: true) {
+                Text(highlightedCode)
+                    .font(.system(size: 12.5, design: .monospaced))
+                    .lineSpacing(3.5)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
         .padding(12)
-        .background(Color.cardBackground(isDark))
-        .cornerRadius(AppRadius.sm)
+        .background(ThemeColors.activeDefinition(isDark: isDark).codeBackground)
+        .cornerRadius(AppRadius.md)
         .overlay(
-            RoundedRectangle(cornerRadius: AppRadius.sm)
+            RoundedRectangle(cornerRadius: AppRadius.md)
                 .stroke(Color.subtleBorder(isDark), lineWidth: 1)
         )
         .padding(.vertical, 4)
@@ -123,6 +177,7 @@ struct CodeBlockView: View {
 struct MarkdownTableView: View {
     let lines: [String]
     let isDark: Bool
+    @Environment(\.readingScale) private var readingScale
     
     var parsedRows: [[String]] {
         lines.compactMap { line in
@@ -132,70 +187,96 @@ struct MarkdownTableView: View {
         }
     }
     
+    /// Cells wrap between words; very long cells stop widening their column here.
+    private static let maxColumnWidth: CGFloat = 280
+
     var body: some View {
         let rows = parsedRows
         if let header = rows.first {
-            let dataRows = rows.dropFirst().filter { row in
+            let dataRows = Array(rows.dropFirst().filter { row in
                 !row.allSatisfy { $0.allSatisfy { $0 == "-" || $0 == ":" } }
-            }
-            
-            VStack(spacing: 0) {
-                // Header Row
-                HStack(spacing: 0) {
-                    ForEach(Array(header.enumerated()), id: \.offset) { colIdx, cell in
-                        Text(LocalizedStringKey(cell))
-                            .font(.system(size: 11.5, weight: .bold))
-                            .foregroundColor(isDark ? Color(red: 241/255, green: 245/255, blue: 249/255) : Color(red: 15/255, green: 23/255, blue: 42/255))
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 9)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        
-                        if colIdx < header.count - 1 {
-                            Rectangle()
-                                .fill(Color.subtleBorder(isDark))
-                                .frame(width: 1, height: 18)
-                        }
-                    }
-                }
-                .background(Color.sidebarBackground(isDark))
-                
-                Divider()
-                    .background(Color.subtleBorder(isDark))
-                
-                // Data Rows
-                ForEach(Array(dataRows.enumerated()), id: \.offset) { rowIdx, row in
-                    HStack(spacing: 0) {
-                        ForEach(Array(row.enumerated()), id: \.offset) { colIdx, cell in
-                            Text(LocalizedStringKey(cell))
-                                .font(AppTypography.callout)
-                                .foregroundColor(isDark ? Color(red: 226/255, green: 232/255, blue: 240/255) : Color(red: 15/255, green: 23/255, blue: 42/255))
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 8)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            
-                            if colIdx < row.count - 1 {
-                                Rectangle()
-                                    .fill(Color.subtleBorder(isDark).opacity(0.5))
-                                    .frame(width: 1, height: 16)
-                            }
-                        }
-                    }
-                    .background(rowIdx % 2 == 0 ? Color.clear : Color.cardBackground(isDark).opacity(0.5))
-                    
-                    if rowIdx < dataRows.count - 1 {
-                        Divider()
-                            .background(Color.subtleBorder(isDark).opacity(0.35))
-                    }
+            })
+            let columnCount = max(header.count, dataRows.map(\.count).max() ?? 0)
+
+            let minWidth = Self.minimumTableWidth(rows: [header] + dataRows, columnCount: columnCount, scale: readingScale)
+
+            // Wrap cells between words when the pane can hold every column's longest word;
+            // otherwise scroll sideways rather than breaking words in half.
+            ViewThatFits(in: .horizontal) {
+                // 15% slack: Grid doesn't hand every column exactly its longest word.
+                tableGrid(header: header, dataRows: dataRows, columnCount: columnCount)
+                    .frame(minWidth: 0, idealWidth: minWidth * 1.15, maxWidth: .infinity, alignment: .leading)
+                ScrollView(.horizontal, showsIndicators: true) {
+                    // Natural width: short cells on one line, long ones wrap at the column cap.
+                    tableGrid(header: header, dataRows: dataRows, columnCount: columnCount)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
             }
-            .cornerRadius(AppRadius.md)
-            .overlay(
-                RoundedRectangle(cornerRadius: AppRadius.md)
-                    .stroke(Color.subtleBorder(isDark), lineWidth: 1)
-            )
-            .shadow(color: Color.black.opacity(isDark ? 0.2 : 0.04), radius: 6, x: 0, y: 2)
-            .padding(.vertical, 6)
+            .padding(.vertical, AppSpacing.xs)
         }
+    }
+
+    /// Sum of each column's longest unbreakable word plus cell padding.
+    private static func minimumTableWidth(rows: [[String]], columnCount: Int, scale: CGFloat) -> CGFloat {
+        let font = NSFont.systemFont(ofSize: 13 * scale, weight: .semibold)
+        var total: CGFloat = 0
+        for col in 0..<columnCount {
+            var longest: CGFloat = 24
+            for row in rows where col < row.count {
+                let plain = row[col].replacingOccurrences(of: "[*_`]", with: "", options: .regularExpression)
+                for word in plain.split(whereSeparator: { $0.isWhitespace }) {
+                    longest = max(longest, (String(word) as NSString).size(withAttributes: [.font: font]).width)
+                }
+            }
+            total += ceil(longest) + AppSpacing.md * 2 + 2
+        }
+        return total
+    }
+
+    private func tableGrid(header: [String], dataRows: [[String]], columnCount: Int) -> some View {
+        Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 0) {
+            GridRow {
+                ForEach(0..<columnCount, id: \.self) { col in
+                    cell(col < header.count ? header[col] : "", isHeader: true, fill: Color.sidebarBackground(isDark))
+                }
+            }
+
+            Rectangle().fill(Color.subtleBorder(isDark)).frame(height: 1)
+
+            ForEach(Array(dataRows.enumerated()), id: \.offset) { rowIdx, row in
+                GridRow {
+                    ForEach(0..<columnCount, id: \.self) { col in
+                        cell(
+                            col < row.count ? row[col] : "",
+                            isHeader: false,
+                            fill: rowIdx % 2 == 0 ? Color.clear : Color.cardBackground(isDark).opacity(0.5)
+                        )
+                    }
+                }
+
+                if rowIdx < dataRows.count - 1 {
+                    Rectangle().fill(Color.subtleBorder(isDark).opacity(0.5)).frame(height: 1)
+                }
+            }
+        }
+        // Lets each cell's fill stretch to its row's height without the grid growing unbounded.
+        .fixedSize(horizontal: false, vertical: true)
+        .clipShape(RoundedRectangle(cornerRadius: AppRadius.md))
+        .overlay(
+            RoundedRectangle(cornerRadius: AppRadius.md)
+                .stroke(Color.subtleBorder(isDark), lineWidth: 1)
+        )
+    }
+
+    private func cell(_ text: String, isHeader: Bool, fill: Color) -> some View {
+        Text(LocalizedStringKey(text))
+            .font(isHeader ? ReadingTypography.callout(readingScale).weight(.semibold) : ReadingTypography.callout(readingScale))
+            .foregroundColor(isHeader ? Color.appText(isDark) : Color.appTextBody(isDark))
+            .frame(maxWidth: Self.maxColumnWidth * readingScale, alignment: .leading)
+            .padding(.horizontal, AppSpacing.md)
+            .padding(.vertical, AppSpacing.sm)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(fill)
     }
 }
 
@@ -216,11 +297,7 @@ func parseLineTokens(_ line: String) -> [TextToken] {
     var tokens: [TextToken] = []
     var currentIndex = line.startIndex
 
-    let pattern = "\\[\\[(.*?)\\]\\]|\\[(.*?)\\]\\(play://([0-9.]+)\\)|#([a-zA-Z0-9_]+)|\\$([^$\\n]+)\\$"
-    guard let regex = try? NSRegularExpression(pattern: pattern) else {
-        return [.init(type: .text(line))]
-    }
-
+    let regex = MarkdownRegex.lineTokens
     let nsRange = NSRange(line.startIndex..<line.endIndex, in: line)
     let matches = regex.matches(in: line, range: nsRange)
 
@@ -313,7 +390,7 @@ struct FlowLayout: Layout {
 
 // MARK: - Flow Item for Natural Multiline Word Wrapping
 struct FlowItem: Identifiable {
-    let id = UUID()
+    let id: Int
     enum ItemType {
         case word(AttributedString)
         case inlineMath(String)
@@ -365,14 +442,18 @@ struct FormattedTextLine: View {
     let currentFolder: String
     let primaryAccent: Color
     let secondaryAccent: Color
-    var isDark: Bool = true
+    let isDark: Bool
+    /// Replaces the body color, e.g. dimmed for blockquotes and checked items.
+    var colorOverride: Color? = nil
+    @Environment(\.readingScale) private var readingScale
+    @Environment(\.readingDesign) private var readingDesign
 
     var tokens: [TextToken] {
         parseLineTokens(text)
     }
 
     private var textColor: Color {
-        isDark ? Color(red: 226/255, green: 232/255, blue: 240/255) : Color(red: 15/255, green: 23/255, blue: 42/255)
+        colorOverride ?? Color.appTextBody(isDark)
     }
 
     private var hasInteractiveTokens: Bool {
@@ -386,21 +467,27 @@ struct FormattedTextLine: View {
 
     private var flowItems: [FlowItem] {
         var items: [FlowItem] = []
+        var nextId = 0
         for token in tokens {
             switch token.type {
             case .text(let plainStr):
                 let words = splitMarkdownIntoWordViews(markdown: plainStr)
                 for w in words {
-                    items.append(.init(type: .word(w)))
+                    items.append(.init(id: nextId, type: .word(w)))
+                    nextId += 1
                 }
             case .inlineMath(let formula):
-                items.append(.init(type: .inlineMath(formula)))
+                items.append(.init(id: nextId, type: .inlineMath(formula)))
+                nextId += 1
             case .hashtag(let tag):
-                items.append(.init(type: .hashtag(tag)))
+                items.append(.init(id: nextId, type: .hashtag(tag)))
+                nextId += 1
             case .wikiLink(let target):
-                items.append(.init(type: .wikiLink(target)))
+                items.append(.init(id: nextId, type: .wikiLink(target)))
+                nextId += 1
             case .playLink(let label, let sec):
-                items.append(.init(type: .playLink(timeLabel: label, seconds: sec)))
+                items.append(.init(id: nextId, type: .playLink(timeLabel: label, seconds: sec)))
+                nextId += 1
             }
         }
         return items
@@ -410,7 +497,7 @@ struct FormattedTextLine: View {
         if !hasInteractiveTokens {
             // Native SwiftUI Markdown with natural multiline paragraph wrapping & proper line height
             Text(LocalizedStringKey(text))
-                .font(AppTypography.body)
+                .font(ReadingTypography.body(readingScale, design: readingDesign))
                 .lineSpacing(5)
                 .foregroundColor(textColor)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -422,7 +509,7 @@ struct FormattedTextLine: View {
                     switch item.type {
                     case .word(let wordAttr):
                         Text(wordAttr)
-                            .font(AppTypography.body)
+                            .font(ReadingTypography.body(readingScale, design: readingDesign))
                             .foregroundColor(textColor)
                     case .inlineMath(let formula):
                         InlineMathView(latex: formula, isDark: isDark)
@@ -437,9 +524,9 @@ struct FormattedTextLine: View {
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 1.5)
                                 .background(primaryAccent.opacity(0.14))
-                                .cornerRadius(5)
+                                .cornerRadius(AppRadius.xs)
                                 .overlay(
-                                    RoundedRectangle(cornerRadius: 5)
+                                    RoundedRectangle(cornerRadius: AppRadius.xs)
                                         .stroke(primaryAccent.opacity(0.35), lineWidth: 0.8)
                                  )
                         }
@@ -460,9 +547,9 @@ struct FormattedTextLine: View {
                             .padding(.vertical, 2)
                             .background(secondaryAccent.opacity(0.18))
                             .foregroundColor(secondaryAccent)
-                            .cornerRadius(5)
+                            .cornerRadius(AppRadius.xs)
                             .overlay(
-                                RoundedRectangle(cornerRadius: 5)
+                                RoundedRectangle(cornerRadius: AppRadius.xs)
                                     .stroke(secondaryAccent.opacity(0.35), lineWidth: 0.8)
                             )
                         }
@@ -485,9 +572,9 @@ struct FormattedTextLine: View {
                             .padding(.vertical, 2)
                             .background(primaryAccent.opacity(0.18))
                             .foregroundColor(primaryAccent)
-                            .cornerRadius(5)
+                            .cornerRadius(AppRadius.xs)
                             .overlay(
-                                RoundedRectangle(cornerRadius: 5)
+                                RoundedRectangle(cornerRadius: AppRadius.xs)
                                     .stroke(primaryAccent.opacity(0.35), lineWidth: 0.8)
                             )
                         }
@@ -524,7 +611,7 @@ struct FormattedTextLine: View {
 enum MarkdownBlockType {
     case line(String)
     case table([String])
-    case code(String)
+    case code(language: String?, code: String)
     case callout(type: String, title: String, content: [String])
     case image(alt: String, path: String)
     case mermaid(String)
@@ -552,9 +639,9 @@ struct MarkdownImageView: View {
                         .resizable()
                         .aspectRatio(contentMode: .fit)
                         .frame(maxWidth: 680, maxHeight: 480, alignment: .leading)
-                        .cornerRadius(8)
+                        .cornerRadius(AppRadius.md)
                         .overlay(
-                            RoundedRectangle(cornerRadius: 8)
+                            RoundedRectangle(cornerRadius: AppRadius.md)
                                 .stroke(Color.subtleBorder(isDark), lineWidth: 1)
                         )
                         .shadow(color: Color.black.opacity(0.12), radius: 6, x: 0, y: 3)
@@ -574,19 +661,19 @@ struct MarkdownImageView: View {
                     }
                     .padding(12)
                     .background(Color.cardBackground(isDark))
-                    .cornerRadius(8)
+                    .cornerRadius(AppRadius.md)
                 } else {
                     HStack(spacing: 8) {
                         ProgressView()
                             .controlSize(.small)
                             .scaleEffect(0.8)
-                        Text("Loading image...")
+                        Text("Loading image…")
                             .font(.caption2)
                             .foregroundColor(.secondary)
                     }
                     .padding(12)
                     .background(Color.cardBackground(isDark))
-                    .cornerRadius(8)
+                    .cornerRadius(AppRadius.md)
                 }
 
                 // Hover Actions: Open in Preview ↗, Copy Image 📋, Reveal in Finder 📁
@@ -599,7 +686,7 @@ struct MarkdownImageView: View {
                                     .foregroundColor(.white)
                                     .padding(5)
                                     .background(Color.black.opacity(0.65))
-                                    .cornerRadius(5)
+                                    .cornerRadius(AppRadius.xs)
                             }
                             .buttonStyle(.plain)
                             .help("Open in Preview.app")
@@ -610,7 +697,7 @@ struct MarkdownImageView: View {
                                     .foregroundColor(.white)
                                     .padding(5)
                                     .background(Color.black.opacity(0.65))
-                                    .cornerRadius(5)
+                                    .cornerRadius(AppRadius.xs)
                             }
                             .buttonStyle(.plain)
                             .help("Reveal in Finder")
@@ -631,7 +718,7 @@ struct MarkdownImageView: View {
                                 .foregroundColor(copied ? .emerald : .white)
                                 .padding(5)
                                 .background(Color.black.opacity(0.65))
-                                .cornerRadius(5)
+                                .cornerRadius(AppRadius.xs)
                         }
                         .buttonStyle(.plain)
                         .help("Copy Image to Clipboard")
@@ -767,9 +854,9 @@ struct CalloutBlockView: View {
                             playerVM: playerVM,
                             currentFolder: currentFolder,
                             primaryAccent: primaryAccent,
-                            secondaryAccent: secondaryAccent
+                            secondaryAccent: secondaryAccent,
+                            isDark: isDark
                         )
-                        .font(.caption)
                     }
                 }
                 .padding(.leading, 2)
@@ -777,9 +864,9 @@ struct CalloutBlockView: View {
         }
         .padding(10)
         .background(calloutColor.opacity(0.1))
-        .cornerRadius(8)
+        .cornerRadius(AppRadius.md)
         .overlay(
-            RoundedRectangle(cornerRadius: 8)
+            RoundedRectangle(cornerRadius: AppRadius.md)
                 .stroke(calloutColor.opacity(0.35), lineWidth: 1)
         )
         .padding(.vertical, 4)
@@ -797,9 +884,7 @@ func parseMarkdownBlocks(_ text: String) -> [MarkdownBlockType] {
 
         // Standard Markdown Image check (![alt](path))
         if trimmed.hasPrefix("![") && trimmed.contains("](") && trimmed.hasSuffix(")") {
-            let imgPattern = "^!\\[(.*?)\\]\\((.*?)\\)$"
-            if let regex = try? NSRegularExpression(pattern: imgPattern),
-               let match = regex.firstMatch(in: trimmed, range: NSRange(trimmed.startIndex..., in: trimmed)),
+            if let match = MarkdownRegex.stdImage.firstMatch(in: trimmed, range: NSRange(trimmed.startIndex..., in: trimmed)),
                let altRange = Range(match.range(at: 1), in: trimmed),
                let pathRange = Range(match.range(at: 2), in: trimmed) {
                 let alt = String(trimmed[altRange])
@@ -812,9 +897,7 @@ func parseMarkdownBlocks(_ text: String) -> [MarkdownBlockType] {
 
         // Obsidian Transclusion Image check (![[image.png]] or ![[image.png|300]])
         if trimmed.hasPrefix("![[") && trimmed.hasSuffix("]]") {
-            let obsPattern = "^!\\[\\[(.*?)(?:\\|.*)?\\]\\]$"
-            if let regex = try? NSRegularExpression(pattern: obsPattern),
-               let match = regex.firstMatch(in: trimmed, range: NSRange(trimmed.startIndex..., in: trimmed)),
+            if let match = MarkdownRegex.obsImage.firstMatch(in: trimmed, range: NSRange(trimmed.startIndex..., in: trimmed)),
                let pathRange = Range(match.range(at: 1), in: trimmed) {
                 let path = String(trimmed[pathRange])
                 blocks.append(.image(alt: "", path: path))
@@ -825,9 +908,7 @@ func parseMarkdownBlocks(_ text: String) -> [MarkdownBlockType] {
         
         // Obsidian Callout check (> [!TYPE] Title)
         if line.hasPrefix("> [!") {
-            let pattern = "^>\\s*\\[!(.*?)\\]\\s*(.*)$"
-            if let regex = try? NSRegularExpression(pattern: pattern),
-               let match = regex.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)),
+            if let match = MarkdownRegex.calloutHeader.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)),
                let typeRange = Range(match.range(at: 1), in: line) {
                 let calloutType = String(line[typeRange]).uppercased()
                 var calloutTitle = ""
@@ -903,15 +984,17 @@ func parseMarkdownBlocks(_ text: String) -> [MarkdownBlockType] {
             continue
         }
 
-        // Code block check
-        if line.trimmingCharacters(in: .whitespaces).hasPrefix("```") {
+        // Code block check (captures optional language tag after ```)
+        if trimmed.hasPrefix("```") {
+            let rawLang = String(trimmed.dropFirst(3)).trimmingCharacters(in: .whitespaces)
+            let language: String? = rawLang.isEmpty ? nil : rawLang
             var codeLines: [String] = []
             index += 1
             while index < lines.count && !lines[index].trimmingCharacters(in: .whitespaces).hasPrefix("```") {
                 codeLines.append(lines[index])
                 index += 1
             }
-            blocks.append(.code(codeLines.joined(separator: "\n")))
+            blocks.append(.code(language: language, code: codeLines.joined(separator: "\n")))
             index += 1
             continue
         }
@@ -942,6 +1025,20 @@ struct MarkdownRendererView: View {
     let isDark: Bool
     let primaryAccent: Color
     let secondaryAccent: Color
+    @AppStorage("editorFontSize") private var editorFontSize: Double = 14.0
+    @AppStorage("editorFontDesign") private var editorFontDesign: String = "Sans-Serif"
+
+    private var readingScale: CGFloat {
+        CGFloat(editorFontSize) / ReadingTypography.baseSize
+    }
+
+    private var readingDesign: Font.Design {
+        switch editorFontDesign {
+        case "Serif": return .serif
+        case "Monospaced": return .monospaced
+        default: return .default
+        }
+    }
 
     var currentNoteFolder: String {
         if let id = selectedNoteId, let note = notes.first(where: { $0.id == id }) {
@@ -950,50 +1047,76 @@ struct MarkdownRendererView: View {
         return "General"
     }
 
+    static func headingAnchorId(for headingLine: String, occurrence: Int) -> String {
+        let normalized = headingLine.trimmingCharacters(in: .whitespacesAndNewlines)
+        return "heading::\(normalized)::\(occurrence)"
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ForEach(Array(parseMarkdownBlocks(markdown).enumerated()), id: \.offset) { _, block in
-                switch block {
-                case .line(let line):
-                    renderLine(line)
-                case .table(let tableLines):
-                    MarkdownTableView(lines: tableLines, isDark: isDark)
-                case .code(let codeStr):
-                    CodeBlockView(code: codeStr, isDark: isDark)
-                case .image(let alt, let path):
-                    MarkdownImageView(
-                        alt: alt,
-                        pathOrURL: path,
-                        isDark: isDark,
-                        primaryAccent: primaryAccent
-                    )
-                case .callout(let type, let title, let contentLines):
-                    CalloutBlockView(
-                        type: type,
-                        title: title,
-                        content: contentLines,
-                        notes: $notes,
-                        selectedNoteId: $selectedNoteId,
-                        playerVM: playerVM,
-                        currentFolder: currentNoteFolder,
-                        isDark: isDark,
-                        primaryAccent: primaryAccent,
-                        secondaryAccent: secondaryAccent
-                    )
-                case .mermaid(let mermaidCode):
-                    MermaidRendererView(
-                        code: mermaidCode,
-                        isDark: isDark,
-                        primaryAccent: primaryAccent
-                    )
-                case .mathBlock(let latex):
-                    MathEquationBlockView(
-                        latex: latex,
-                        isDark: isDark,
-                        primaryAccent: primaryAccent
-                    )
+        let blocks = parseMarkdownBlocks(markdown)
+        let anchorIds = Self.computeAnchorIds(for: blocks)
+        LazyVStack(alignment: .leading, spacing: 10) {
+            ForEach(Array(blocks.enumerated()), id: \.offset) { idx, block in
+                Group {
+                    switch block {
+                    case .line(let line):
+                        renderLine(line)
+                    case .table(let tableLines):
+                        MarkdownTableView(lines: tableLines, isDark: isDark)
+                    case .code(let language, let codeStr):
+                        CodeBlockView(language: language, code: codeStr, isDark: isDark)
+                    case .image(let alt, let path):
+                        MarkdownImageView(
+                            alt: alt,
+                            pathOrURL: path,
+                            isDark: isDark,
+                            primaryAccent: primaryAccent
+                        )
+                    case .callout(let type, let title, let contentLines):
+                        CalloutBlockView(
+                            type: type,
+                            title: title,
+                            content: contentLines,
+                            notes: $notes,
+                            selectedNoteId: $selectedNoteId,
+                            playerVM: playerVM,
+                            currentFolder: currentNoteFolder,
+                            isDark: isDark,
+                            primaryAccent: primaryAccent,
+                            secondaryAccent: secondaryAccent
+                        )
+                    case .mermaid(let mermaidCode):
+                        MermaidRendererView(
+                            code: mermaidCode,
+                            isDark: isDark,
+                            primaryAccent: primaryAccent
+                        )
+                    case .mathBlock(let latex):
+                        MathEquationBlockView(
+                            latex: latex,
+                            isDark: isDark,
+                            primaryAccent: primaryAccent
+                        )
+                    }
                 }
+                .id(anchorIds[idx])
             }
+        }
+        .textSelection(.enabled)
+        .environment(\.readingScale, readingScale)
+        .environment(\.readingDesign, readingDesign)
+    }
+
+    private static func computeAnchorIds(for blocks: [MarkdownBlockType]) -> [String] {
+        var counts: [String: Int] = [:]
+        return blocks.enumerated().map { idx, block in
+            if case .line(let line) = block, line.hasPrefix("#") {
+                let normalized = line.trimmingCharacters(in: .whitespacesAndNewlines)
+                let occ = counts[normalized, default: 0]
+                counts[normalized] = occ + 1
+                return headingAnchorId(for: normalized, occurrence: occ)
+            }
+            return "block::\(idx)"
         }
     }
 
@@ -1010,9 +1133,9 @@ struct MarkdownRendererView: View {
         // 2. Headings
         else if line.hasPrefix("# ") {
             VStack(alignment: .leading, spacing: 6) {
-                Text(LocalizedStringKey(line.replacingOccurrences(of: "# ", with: "")))
-                    .font(AppTypography.h1)
-                    .foregroundColor(isDark ? .white : Color(red: 15/255, green: 23/255, blue: 42/255))
+                Text(LocalizedStringKey(String(line.dropFirst(2))))
+                    .font(ReadingTypography.h1(readingScale, design: readingDesign))
+                    .foregroundColor(Color.appText(isDark))
                 Rectangle()
                     .fill(Color.subtleBorder(isDark))
                     .frame(height: 1)
@@ -1020,25 +1143,25 @@ struct MarkdownRendererView: View {
             .padding(.top, 14)
             .padding(.bottom, 4)
         } else if line.hasPrefix("## ") {
-            Text(LocalizedStringKey(line.replacingOccurrences(of: "## ", with: "")))
-                .font(AppTypography.h2)
-                .foregroundColor(isDark ? .white : Color(red: 15/255, green: 23/255, blue: 42/255))
+            Text(LocalizedStringKey(String(line.dropFirst(3))))
+                .font(ReadingTypography.h2(readingScale, design: readingDesign))
+                .foregroundColor(Color.appText(isDark))
                 .padding(.top, 10)
                 .padding(.bottom, 3)
         } else if line.hasPrefix("### ") {
-            Text(LocalizedStringKey(line.replacingOccurrences(of: "### ", with: "")))
-                .font(AppTypography.h3)
-                .foregroundColor(isDark ? Color(red: 241/255, green: 245/255, blue: 249/255) : Color(red: 30/255, green: 41/255, blue: 59/255))
+            Text(LocalizedStringKey(String(line.dropFirst(4))))
+                .font(ReadingTypography.h3(readingScale, design: readingDesign))
+                .foregroundColor(Color.appTextBody(isDark))
                 .padding(.top, 8)
                 .padding(.bottom, 2)
         } else if line.hasPrefix("#### ") {
-            Text(LocalizedStringKey(line.replacingOccurrences(of: "#### ", with: "")))
-                .font(AppTypography.h4)
-                .foregroundColor(isDark ? Color(red: 203/255, green: 213/255, blue: 225/255) : Color(red: 51/255, green: 65/255, blue: 85/255))
+            Text(LocalizedStringKey(String(line.dropFirst(5))))
+                .font(ReadingTypography.h4(readingScale, design: readingDesign))
+                .foregroundColor(Color.appTextMuted(isDark))
                 .padding(.top, 6)
                 .padding(.bottom, 1)
         } else if line.hasPrefix("##### ") {
-            Text(LocalizedStringKey(line.replacingOccurrences(of: "##### ", with: "")))
+            Text(LocalizedStringKey(String(line.dropFirst(6))))
                 .font(.system(size: 11, weight: .bold))
                 .foregroundColor(.secondary)
                 .padding(.top, 4)
@@ -1058,9 +1181,9 @@ struct MarkdownRendererView: View {
                     currentFolder: currentNoteFolder,
                     primaryAccent: primaryAccent,
                     secondaryAccent: secondaryAccent,
-                    isDark: isDark
+                    isDark: isDark,
+                    colorOverride: Color.appTextMuted(isDark)
                 )
-                .foregroundColor(isDark ? Color(red: 203/255, green: 213/255, blue: 225/255) : Color(red: 71/255, green: 85/255, blue: 105/255))
             }
             .padding(.vertical, 8)
             .padding(.horizontal, 12)
@@ -1099,10 +1222,11 @@ struct MarkdownRendererView: View {
                     playerVM: playerVM,
                     currentFolder: currentNoteFolder,
                     primaryAccent: primaryAccent,
-                    secondaryAccent: secondaryAccent
+                    secondaryAccent: secondaryAccent,
+                    isDark: isDark,
+                    colorOverride: isChecked ? Color.appTextSecondary(isDark) : nil
                 )
-                .strikethrough(isChecked, color: .secondary.opacity(0.8))
-                .foregroundColor(isChecked ? .secondary : (isDark ? .white : Color(red: 15/255, green: 23/255, blue: 42/255)))
+                .strikethrough(isChecked, color: Color.appTextSecondary(isDark))
             }
         }
         // 5. Bullet Lists (^([ \t]*)([-*+]) (.*)$)
@@ -1127,7 +1251,8 @@ struct MarkdownRendererView: View {
                     playerVM: playerVM,
                     currentFolder: currentNoteFolder,
                     primaryAccent: primaryAccent,
-                    secondaryAccent: secondaryAccent
+                    secondaryAccent: secondaryAccent,
+                    isDark: isDark
                 )
             }
         }
@@ -1154,7 +1279,8 @@ struct MarkdownRendererView: View {
                     playerVM: playerVM,
                     currentFolder: currentNoteFolder,
                     primaryAccent: primaryAccent,
-                    secondaryAccent: secondaryAccent
+                    secondaryAccent: secondaryAccent,
+                    isDark: isDark
                 )
             }
         }
@@ -1167,7 +1293,8 @@ struct MarkdownRendererView: View {
                 playerVM: playerVM,
                 currentFolder: currentNoteFolder,
                 primaryAccent: primaryAccent,
-                secondaryAccent: secondaryAccent
+                secondaryAccent: secondaryAccent,
+                isDark: isDark
             )
         }
     }

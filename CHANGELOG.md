@@ -5,6 +5,63 @@ All notable changes to **WhispNotes** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semanticsver.org/spec/v2.0.0.html).
 
+## [1.8.0] - 2026-12-02
+
+### Added
+- **4 Signature Full-Atmosphere Themes**: *Editorial*, *Studio*, *Botanical*, and *Nocturne* (Dark & Light) — each with its own surface hierarchy, ink typography ramp, editor caret, dimmed Markdown syntax markers, and code block highlighting theme, previewed in a 2×2 showcase grid in Settings.
+- **Live Markdown Syntax Highlighting**: Real-time `NSTextStorage` styling for headings, bold/italic/strikethrough, wiki-links, hashtags, checklists, blockquotes, and code spans without mutating text or breaking `⌘Z` Undo.
+- **Multi-Tier Local AI Study Assistant**: Native **Apple Intelligence (`FoundationModels` on macOS 26+)** streaming, optional **Local Ollama** (`127.0.0.1:11434`) model auto-discovery & streaming, and instant built-in **On-Device NLP** fallback.
+- **Dual-Engine Offline Transcription**: Automatic 45-second audio chunking for full-length recordings in Apple Speech Recognition, plus optional local `whisper.cpp` (`whisper-cli`) JSON execution with configurable language and speaker templates.
+- **Upgraded Command Palette (`⌘K`)**: Auto-focused search across notes, transcripts, and built-in workspace Quick Actions (`>`).
+- **Interactive Outline**: Clicking any heading in the Outline popover smoothly jumps the editor and scrolls the preview directly to that section.
+- **Vault Safety & Hygiene**: Synchronous save-flush on app quit (`willTerminate`), automatic orphaned attachment cleanup on Empty Trash / quit, and a **Reveal in Finder** button in Settings › Vault.
+
+### Changed
+- **Unified Native macOS Chrome**: Collapsed 3 stacked top bars into a single 38pt transparent titlebar integrated with macOS traffic lights, an auto-hiding Safari-style tab bar (shown only with 2+ open tabs), a quiet sidebar workspace footer, and a docked Connections bar collapsed by default.
+- **Refined Sidebar & Audio Bar**: Replaced inverted solid-accent sidebar selection with subtle translucent tint + accent indicator, moved Tags into a collapsible list section, and slimmed the audio player to 54pt with an 88-bar waveform and hover-scrub timestamp tooltip.
+- **Obsidian-Style Knowledge Graph**: Switched colliding horizontal node pills to degree-sized circular nodes with subtle halos and readable floating labels.
+- **Preview Upgrade**: Added `.textSelection(.enabled)`, `editorFontDesign` font-family matching, precompiled regexes, `LazyVStack`, and syntax-highlighted `CodeBlockView` with language badges and horizontal scroll.
+- **Cursor-Aware Formatting & Quotes**: Formatting toolbar buttons, image paste, transcript quotes, and AI inserts now act at the active cursor/selection with full native Undo support.
+
+### Fixed
+- **Native Retina HiDPI Rendering**: Added `NSHighResolutionCapable = true` to `Info.plist` and removed the duplicate `__info_plist` linker section in `Package.swift` that caused macOS to fall back to 1× low-resolution mode.
+- **Speech Transcriber Multi-Callback Bug**: Guarded `SFSpeechRecognizer` completion to fire once on final results instead of overwriting notes on every partial update.
+- **Undo/Redo Conflict**: `⌘Z` / `⇧⌘Z` now prioritize the focused `NSTextView`'s text undo stack before falling back to structural vault undo.
+- **Microphone Permission UX**: Denied/restricted microphone access now presents a clear alert with a one-click link to System Settings › Privacy & Security › Microphone.
+- Removed unwired Settings controls, hardcoded fake audio output entries, and unused `GemmaModelDownloader` / `AudioDeviceManager` code.
+- **Knowledge Graph Label Collisions**: The layout now collides each node's full footprint (circle plus the label underneath), and labels shrink gently when zoomed out, so labels no longer overlap each other or neighbouring nodes.
+
+---
+
+## [1.7.0] - 2026-11-05
+
+### Added
+- **Quick Record from anywhere**: a menu bar icon (shows elapsed time while recording) and the global shortcut `⌃⌥⌘R` start or stop a recording without leaving your call. Both can be turned off in Settings › Audio & Recording.
+- **Default View** setting (Edit, Split or Preview) and **Reading Width** setting (Narrow, Standard, Wide or Full Width) in Settings › Editor.
+- **Bold / italic** with `⌘B` / `⌘I` in the editor (press again to unwrap; undoable).
+- Knowledge graph: pinch to zoom, Fit, hover to highlight neighbours, search, and Hide unlinked.
+- `WHISPNOTES_DATA_DIR` environment variable to run against a scratch vault.
+
+### Changed
+- **Responsive layout**: the minimum window size is now 720×520. The sidebar, transcript panel, toolbars, player bar and sheets adapt to the window instead of clipping; the transcript floats over the editor when it no longer fits.
+- **Knowledge graph rewritten** for speed: links are parsed once, the layout stops when it settles, and labels never overlap.
+- Split view stacks the editor above the preview in narrow panes.
+- Shortcuts: Focus Mode is now `⇧⌘D` (`⇧⌘F` is Find in Vault), Import Lecture Audio is `⇧⌘I`, and 5-second seek is `⌥⌘←` / `⌥⌘→`.
+- Focus Mode button removed from the toolbar (still available from the View menu).
+- Design tokens applied across the app: one text colour ramp, a five-step corner radius scale and a 10pt minimum text size.
+- New notes start empty with a placeholder instead of filler text.
+
+### Fixed
+- Recordings attach to the note they were started in, even if you switch notes while recording, and are no longer saved twice.
+- `⌘←` / `⌘→` move to the start or end of the line in the editor again.
+- Preview text is readable in light themes; text on accent-coloured buttons is readable in every theme.
+- HTML export escapes content and renders inline formatting, lists, checklists and tables.
+- Quick search no longer lists trashed notes.
+- Transcript highlight and auto-scroll follow the playing segment while searching.
+- Toolbar Move to Trash remembers the original folder for Restore and can be undone.
+- Paste Raw Plain Text menu item, the Emacs `ai-assistant` command and the graph toggle now work.
+- The 1.25× playback speed is labelled correctly.
+
 ## [1.6.0] - 2026-09-10
 
 ### Added

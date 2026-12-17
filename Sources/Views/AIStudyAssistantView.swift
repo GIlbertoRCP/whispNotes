@@ -14,8 +14,8 @@ struct AIStudyAssistantView: View {
     let secondaryAccent: Color
     var onInsertSummary: (String) -> Void
     
-    @StateObject private var gemmaDownloader = GemmaModelDownloader.shared
     @StateObject private var gemmaEngine = GemmaLocalEngine.shared
+    @StateObject private var llmProvider = LocalLLMProvider.shared
     
     @State private var flippedCardIds: Set<UUID> = []
     @State private var customPrompt: String = ""
@@ -63,67 +63,18 @@ struct AIStudyAssistantView: View {
                         Image(systemName: "sparkles")
                             .foregroundColor(primaryAccent)
                             .font(.headline)
-                        Text("Gemma 3 AI Assistant")
+                        Text("Study Assistant")
                             .font(.headline)
                             .fontWeight(.bold)
                     }
                     Spacer()
-                    if gemmaDownloader.isDownloaded {
-                        Text("Offline 2B")
-                            .font(.system(size: 9, weight: .bold))
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(primaryAccent.opacity(0.2))
-                            .foregroundColor(primaryAccent)
-                            .cornerRadius(4)
-                    }
-                }
-                
-                // Model Download Banner if not ready
-                if !gemmaDownloader.isDownloaded {
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack(spacing: 6) {
-                            Image(systemName: "arrow.down.circle.fill")
-                                .foregroundColor(primaryAccent)
-                            Text("Gemma 3 Model Required")
-                                .font(.caption)
-                                .fontWeight(.bold)
-                        }
-                        Text("Download Google's 1.6GB GGUF model for 100% offline local AI summarization and Q&A.")
-                            .font(.caption2)
-                            .foregroundColor(.secondary)
-                        
-                        if gemmaDownloader.isDownloading {
-                            AppLoadingIndicatorView(
-                                title: "Downloading Gemma 3 Model...",
-                                subtitle: gemmaDownloader.statusMessage,
-                                progress: gemmaDownloader.downloadProgress,
-                                accentColor: primaryAccent
-                            )
-                        } else {
-                            Button(action: { gemmaDownloader.startDownload() }) {
-                                HStack(spacing: 4) {
-                                    Image(systemName: "arrow.down.circle")
-                                    Text("Download Model (1.6 GB)")
-                                }
-                                .font(.caption2)
-                                .fontWeight(.bold)
-                                .foregroundColor(.white)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
-                                .background(primaryAccent)
-                                .cornerRadius(AppRadius.sm)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(12)
-                    .background(primaryAccent.opacity(0.08))
-                    .cornerRadius(AppRadius.md)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 10)
-                            .stroke(primaryAccent.opacity(0.25), lineWidth: 1)
-                    )
+                    Text(llmProvider.activeBackendBadge)
+                        .font(.system(size: 10, weight: .bold))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(primaryAccent.opacity(0.18))
+                        .foregroundColor(primaryAccent)
+                        .cornerRadius(AppRadius.xs)
                 }
 
                 // Section: PDF Context & Document AI Analysis (if PDF attached)
@@ -134,7 +85,7 @@ struct AIStudyAssistantView: View {
                                 .foregroundColor(primaryAccent)
                                 .font(.caption)
                             Text("ATTACHED PDF CONTEXT")
-                                .font(.system(size: 9, weight: .bold))
+                                .font(.system(size: 10, weight: .bold))
                                 .foregroundColor(primaryAccent)
                             Spacer()
                         }
@@ -149,7 +100,7 @@ struct AIStudyAssistantView: View {
                                 ProgressView()
                                     .controlSize(.small)
                                     .scaleEffect(0.7)
-                                Text("Analyzing PDF pages with Gemma AI...")
+                                Text("Analyzing PDF pages…")
                                     .font(.caption2)
                                     .foregroundColor(.secondary)
                             }
@@ -159,7 +110,7 @@ struct AIStudyAssistantView: View {
                                 Text(pdfSummary)
                                     .font(.caption2)
                                     .lineLimit(8)
-                                    .foregroundColor(isDark ? Color(red: 226/255, green: 232/255, blue: 240/255) : Color(red: 15/255, green: 23/255, blue: 42/255))
+                                    .foregroundColor(Color.appTextBody(isDark))
                                 
                                 Button(action: {
                                     onInsertSummary("\n" + pdfSummary + "\n")
@@ -168,14 +119,14 @@ struct AIStudyAssistantView: View {
                                         Image(systemName: "plus.circle.fill")
                                         Text("Insert PDF Summary into Note")
                                     }
-                                    .font(.system(size: 9, weight: .bold))
+                                    .font(.system(size: 10, weight: .bold))
                                     .foregroundColor(primaryAccent)
                                 }
                                 .buttonStyle(.plain)
                             }
                             .padding(8)
                             .background(Color.sidebarBackground(isDark))
-                            .cornerRadius(6)
+                            .cornerRadius(AppRadius.sm)
                         } else {
                             Button(action: {
                                 isGeneratingPDFSummary = true
@@ -197,16 +148,16 @@ struct AIStudyAssistantView: View {
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 5)
                                 .background(primaryAccent.opacity(0.12))
-                                .cornerRadius(6)
+                                .cornerRadius(AppRadius.sm)
                             }
                             .buttonStyle(.plain)
                         }
                     }
                     .padding(12)
                     .background(Color.cardBackground(isDark))
-                    .cornerRadius(10)
+                    .cornerRadius(AppRadius.lg)
                     .overlay(
-                        RoundedRectangle(cornerRadius: 10)
+                        RoundedRectangle(cornerRadius: AppRadius.lg)
                             .stroke(primaryAccent.opacity(0.3), lineWidth: 1)
                     )
                 }
@@ -244,7 +195,7 @@ struct AIStudyAssistantView: View {
                 }
                 .padding(12)
                 .background(Color.cardBackground(isDark))
-                .cornerRadius(10)
+                .cornerRadius(AppRadius.lg)
                 
                 // Section 2: Action Items Extraction
                 VStack(alignment: .leading, spacing: 8) {
@@ -263,7 +214,7 @@ struct AIStudyAssistantView: View {
                                 Image(systemName: "bolt.fill")
                                 Text("Scan Tasks")
                             }
-                            .font(.system(size: 9, weight: .bold))
+                            .font(.system(size: 10, weight: .bold))
                             .foregroundColor(primaryAccent)
                         }
                         .buttonStyle(.plain)
@@ -303,12 +254,12 @@ struct AIStudyAssistantView: View {
                 }
                 .padding(12)
                 .background(Color.cardBackground(isDark))
-                .cornerRadius(10)
+                .cornerRadius(AppRadius.lg)
 
                 // Section 3: Interactive Prompt / Q&A Bar with Document & Presentation Awareness
                 VStack(alignment: .leading, spacing: 8) {
                     let docLabel = note.pptxPath != nil ? "SLIDES & NOTE AWARE" : (note.pdfPath != nil ? "PDF & NOTE AWARE" : "NOTE AWARE")
-                    Text("ASK GEMMA (\(docLabel))")
+                    Text("ASK ASSISTANT (\(docLabel))")
                         .font(.caption2)
                         .fontWeight(.bold)
                         .foregroundColor(.secondary)
@@ -324,7 +275,7 @@ struct AIStudyAssistantView: View {
                             .font(.caption)
                             .padding(6)
                             .background(Color.sidebarBackground(isDark))
-                            .cornerRadius(6)
+                            .cornerRadius(AppRadius.sm)
                         
                         Button(action: executePromptQuery) {
                             if isAnswering {
@@ -335,10 +286,10 @@ struct AIStudyAssistantView: View {
                             } else {
                                 Image(systemName: "paperplane.fill")
                                     .font(.caption2)
-                                    .foregroundColor(.white)
+                                    .foregroundColor(Color.onAccent(isDark))
                                     .padding(6)
                                     .background(primaryAccent)
-                                    .cornerRadius(6)
+                                    .cornerRadius(AppRadius.sm)
                             }
                         }
                         .buttonStyle(.plain)
@@ -363,7 +314,7 @@ struct AIStudyAssistantView: View {
                         VStack(alignment: .leading, spacing: 6) {
                             Text(promptResponse)
                                 .font(.caption2)
-                                .foregroundColor(isDark ? Color(red: 226/255, green: 232/255, blue: 240/255) : Color(red: 15/255, green: 23/255, blue: 42/255))
+                                .foregroundColor(Color.appTextBody(isDark))
                             
                             Button(action: {
                                 onInsertSummary("\n" + promptResponse + "\n")
@@ -372,19 +323,19 @@ struct AIStudyAssistantView: View {
                                     Image(systemName: "square.and.arrow.down")
                                     Text("Insert Answer")
                                 }
-                                .font(.system(size: 9, weight: .bold))
+                                .font(.system(size: 10, weight: .bold))
                                 .foregroundColor(secondaryAccent)
                             }
                             .buttonStyle(.plain)
                         }
                         .padding(8)
                         .background(Color.sidebarBackground(isDark))
-                        .cornerRadius(6)
+                        .cornerRadius(AppRadius.sm)
                     }
                 }
                 .padding(12)
                 .background(Color.cardBackground(isDark))
-                .cornerRadius(10)
+                .cornerRadius(AppRadius.lg)
                 
                 // Section 4: Study Flashcards (Note & PDF Derived)
                 VStack(alignment: .leading, spacing: 8) {
@@ -399,7 +350,7 @@ struct AIStudyAssistantView: View {
                         VStack(alignment: .leading, spacing: 6) {
                             HStack {
                                 Text(isFlipped ? "ANSWER" : "QUESTION")
-                                    .font(.system(size: 9, weight: .bold))
+                                    .font(.system(size: 10, weight: .bold))
                                     .foregroundColor(isFlipped ? .emerald : primaryAccent)
                                 Spacer()
                                 Image(systemName: "arrow.triangle.2.circlepath")
@@ -410,14 +361,14 @@ struct AIStudyAssistantView: View {
                             Text(isFlipped ? card.answer : card.question)
                                 .font(.caption)
                                 .fontWeight(isFlipped ? .regular : .bold)
-                                .foregroundColor(isFlipped ? (isDark ? .white : Color(red: 15/255, green: 23/255, blue: 42/255)) : primaryAccent)
+                                .foregroundColor(isFlipped ? Color.appText(isDark) : primaryAccent)
                         }
                         .padding(12)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(isFlipped ? Color.emerald.opacity(0.12) : Color.cardBackground(isDark))
-                        .cornerRadius(8)
+                        .cornerRadius(AppRadius.md)
                         .overlay(
-                            RoundedRectangle(cornerRadius: 8)
+                            RoundedRectangle(cornerRadius: AppRadius.md)
                                 .stroke(isFlipped ? Color.emerald.opacity(0.4) : Color.subtleBorder(isDark), lineWidth: 1)
                         )
                         .onTapGesture {
@@ -435,6 +386,9 @@ struct AIStudyAssistantView: View {
         .frame(width: 320)
         .task(id: note.id) {
             loadAIData()
+            if llmProvider.selectedMode == .ollama || llmProvider.selectedMode == .auto {
+                await llmProvider.refreshOllamaStatus()
+            }
         }
     }
 
@@ -445,12 +399,12 @@ struct AIStudyAssistantView: View {
             executePromptQuery()
         }) {
             Text(title)
-                .font(.system(size: 9, weight: .medium))
+                .font(.system(size: 10, weight: .medium))
                 .foregroundColor(.secondary)
                 .padding(.horizontal, 6)
                 .padding(.vertical, 2)
                 .background(Color.sidebarBackground(isDark))
-                .cornerRadius(4)
+                .cornerRadius(AppRadius.xs)
         }
         .buttonStyle(.plain)
     }
